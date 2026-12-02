@@ -1,0 +1,18 @@
+{
+  "name": "cleo-modas-store",
+  "version": "1.0.0",
+  "description": "Loja online completa com controle de estoque fisico e PDV para Cleo Modas (Sao Bernardo do Campo - SP)",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mercadopago": "^2.3.0"
+  }
+}

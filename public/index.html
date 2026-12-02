@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#FAF6F0">
+  <title>Cléo Modas | Monte o seu look</title>
+  <meta name="description" content="Looks reais da Cléo Modas no Bairro Planalto, São Bernardo do Campo. Escolha seu tamanho, confira o estoque em tempo real e compre em até 4x sem juros.">
+  <link rel="preload" as="image" href="./assets/real/look-colete-marrom.jpg" fetchpriority="high">
+  <link rel="preload" as="image" href="./assets/real/logo-cleo-modas.png" fetchpriority="high">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/store.css">
+</head>
+<body>
+  <header class="site-header shopify-section-group-header-group" id="siteHeader">
+    <a href="./" class="brand" aria-label="Cléo Modas - Início">
+      <img src="./assets/real/logo-cleo-modas.png" alt="Cléo Modas - Para toda a família" class="brand-logo">
+    </a>
+
+    <nav class="main-nav" aria-label="Navegação principal">
+      <a href="#runway" class="nav-link" aria-current="page">Looks</a>
+      <a href="#catalogo" class="nav-link">Catálogo</a>
+      <a href="#loja-fisica" class="nav-link">Loja no Planalto</a>
+      <a href="./admin.html" class="nav-link">Painel Admin</a>
+    </nav>
+
+    <button type="button" id="open-bag" class="bag-btn" aria-label="Abrir sacola de compras">
+      <svg viewBox="0 0 24 26" width="22" height="24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+        <path d="M4 8h16l1 16H3L4 8zM8 8V6a4 4 0 0 1 8 0v2"/>
+      </svg>
+      <span id="bagCount" class="bag-count">0</span>
+    </button>
+  </header>
+
+  <main id="top">
+    <!-- Secao Principal fiel ao Outfit Carousel -->
+    <runway-section
+      id="runway"
+      class="rw rw--add-icon rw--popup rw--list has-dividers"
+      data-style="ring"
+      data-mstyle="classic"
+      data-fit="true"
+      data-autoplay="true"
+      data-speed="5000"
+      aria-label="Monte o seu look">
+      <div class="rw__sticky">
+        <div class="rw__grid">
+          <div class="rw__left">
+            <div class="rw__head">
+              <div class="rw__intro">
+                <h1 class="rw__title">Monte o seu look.</h1>
+                <p class="rw__sub">Seis looks reais da loja. Arraste para girar ou clique na peça para ampliar.</p>
+              </div>
+              <span class="rw__sr" aria-live="polite" aria-atomic="true" data-rw-live></span>
+            </div>
+
+            <div
+              class="rw__stage"
+              data-rw-stage
+              tabindex="0"
+              role="region"
+              aria-roledescription="carousel"
+              aria-label="Looks da Cléo Modas — use as setas ou arraste para trocar">
+              <div class="rw__actors" data-rw-actors></div>
+              <div class="rw__heroes" data-rw-heroes></div>
+              <span class="rw__sweep" aria-hidden="true"></span>
+              <span class="rw__cursor" data-rw-cursor aria-hidden="true">
+                <span class="rw__cursor-in">
+                  <span class="rw__cursor-label rw__cursor-drag">Arrastar</span>
+                  <span class="rw__cursor-label rw__cursor-view">Ver look</span>
+                </span>
+              </span>
+              <span class="rw__walk" aria-hidden="true"><span class="rw__walk-line"></span></span>
+            </div>
+
+            <div class="rw__controls">
+              <button type="button" class="rw__icon" data-rw-prev aria-label="Look anterior">
+                <svg viewBox="0 0 26 14" width="26" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M25 7H1M7 1L1 7l6 6"/>
+                </svg>
+              </button>
+              <div class="rw__ticks" data-rw-ticks></div>
+              <button type="button" class="rw__icon rw__auto" data-rw-auto aria-pressed="true" aria-label="Pausar rotação automática">
+                <svg class="rw__ico-play" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                  <path d="M7 4.5v15l12.5-7.5z"/>
+                </svg>
+                <svg class="rw__ico-pause" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                  <path d="M6.5 4.5h3.5v15H6.5zM14 4.5h3.5v15H14z"/>
+                </svg>
+              </button>
+              <button type="button" class="rw__icon" data-rw-next aria-label="Próximo look">
+                <svg viewBox="0 0 26 14" width="26" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 7h24M19 1l6 6-6 6"/>
+                </svg>
+              </button>
+            </div>
+
+            <!-- Popup "Ver look" com pinos numerados -->
+            <div class="rw__lb" data-rw-lb hidden>
+              <div class="rw__lb-head">
+                <span class="rw__lb-kicker" data-rw-lb-kicker></span>
+                <span class="rw__lb-title" data-rw-lb-title></span>
+                <button type="button" class="rw__lb-close" data-rw-lb-close aria-label="Fechar ampliação">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6L6 18"/>
+                  </svg>
+                </button>
+              </div>
+              <div class="rw__lb-stage" data-rw-lb-stage></div>
+              <p class="rw__lb-hint">Toque nos números para destacar a peça no painel ao lado</p>
+            </div>
+          </div>
+
+          <!-- Painel Direito "Neste look" -->
+          <aside class="rw__panel has-rule" data-rw-panel-wrap aria-label="Peças neste look">
+            <div class="rw__panel-inner">
+              <div class="rw__panel-head">
+                <h2 class="rw__panel-title">Neste look</h2>
+                <span class="rw__label" data-rw-pieces></span>
+              </div>
+              <div class="rw__panels" data-rw-panels></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </runway-section>
+
+    <!-- Catalogo Completo -->
+    <section class="catalog-section" id="catalogo" aria-labelledby="catalogHeading">
+      <div class="section-shell">
+        <div class="catalog-header">
+          <h2 id="catalogHeading">Catálogo completo da loja</h2>
+          <div class="catalog-controls">
+            <label class="search-field">
+              <span class="sr-only">Buscar peça, marca ou cor</span>
+              <input type="search" id="searchInput" placeholder="Buscar peça, marca ou cor..." autocomplete="off">
+            </label>
+            <label class="sort-field">
+              <span class="sr-only">Ordenar catálogo</span>
+              <select id="sortSelect" aria-label="Ordenar peças">
+                <option value="featured">Destaques da loja</option>
+                <option value="price-asc">Menor preço</option>
+                <option value="price-desc">Maior preço</option>
+                <option value="stock-desc">Maior disponibilidade</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="category-tabs" role="tablist" aria-label="Departamentos da loja" id="categoryTabs">
+          <button type="button" role="tab" class="tab-btn is-active" data-category="Todos" aria-selected="true">Todos</button>
+          <button type="button" role="tab" class="tab-btn" data-category="Feminino" aria-selected="false">Feminino</button>
+          <button type="button" role="tab" class="tab-btn" data-category="Masculino" aria-selected="false">Masculino</button>
+          <button type="button" role="tab" class="tab-btn" data-category="Plus Size" aria-selected="false">Plus Size</button>
+          <button type="button" role="tab" class="tab-btn" data-category="Infantil &amp; Bebê" aria-selected="false">Infantil &amp; Bebê</button>
+        </div>
+
+        <div class="catalog-grid" id="catalogGrid" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- Loja Fisica com Fachada Real -->
+    <section class="store-section" id="loja-fisica" aria-labelledby="storeHeading">
+      <div class="section-shell store-layout">
+        <div class="store-facade">
+          <img src="./assets/real/fachada-cleo-modas.jpg" alt="Fachada real da Cléo Modas na Av. Álvaro Guimarães, 611, Bairro Planalto">
+        </div>
+
+        <div class="store-story">
+          <h2 id="storeHeading">Visite a Cléo Modas no Bairro Planalto</h2>
+          <p>Enxoval, bebê, infantil, adulto masculino e feminino, moda plus size, calçados e acessórios multimarcas em São Bernardo do Campo.</p>
+          <div class="store-details">
+            <div class="detail-row">
+              <h3>Endereço</h3>
+              <p>Av. Álvaro Guimarães, 611, Bairro Planalto, São Bernardo do Campo, SP</p>
+            </div>
+            <div class="detail-row">
+              <h3>Horário de funcionamento</h3>
+              <p>Segunda a sábado das 9h às 18h. Domingos e feriados das 9h às 13h.</p>
+            </div>
+            <div class="detail-row">
+              <h3>Atendimento e pagamento</h3>
+              <p>WhatsApp (11) 96930-0591 · Parcelamento em até 4x sem juros · Retirada na loja ou entrega.</p>
+            </div>
+          </div>
+          <a href="https://maps.google.com/?q=Av.+Alvaro+Guimaraes,+611,+Planalto,+Sao+Bernardo+do+Campo,+SP" target="_blank" rel="noopener noreferrer" class="btn-primary">Ver rota no Google Maps</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="section-shell footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/real/logo-cleo-modas-light.png" alt="Cléo Modas" class="footer-logo">
+        <p class="footer-legal">Av. Álvaro Guimarães, 611, Bairro Planalto, São Bernardo do Campo, SP</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://www.instagram.com/_cleomodas_/" target="_blank" rel="noopener noreferrer">Instagram @_cleomodas_</a>
+        <a href="https://api.whatsapp.com/send?phone=5511969300591&text=Ol%C3%A1%20Cleo%20Modas%2C%20vim%20pelo%20site" target="_blank" rel="noopener noreferrer">WhatsApp (11) 96930-0591</a>
+        <a href="./admin.html">Painel Admin e PDV</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Drawer de Produto (Deep-link e Catalogo) -->
+  <div class="drawer-backdrop" id="productBackdrop" hidden></div>
+  <aside class="drawer product-drawer" id="productDrawer" aria-hidden="true" aria-labelledby="drawerProductTitle">
+    <div class="drawer-header">
+      <button type="button" class="drawer-close" id="productDrawerClose" aria-label="Fechar detalhes">Fechar</button>
+    </div>
+    <div class="drawer-body" id="productDrawerBody"></div>
+  </aside>
+
+  <!-- Drawer da Sacola e Checkout -->
+  <div class="drawer-backdrop" id="bagBackdrop" hidden></div>
+  <aside class="drawer bag-drawer" id="bagDrawer" aria-hidden="true" aria-labelledby="bagTitle">
+    <div class="drawer-header">
+      <h2 id="bagTitle">Sua sacola</h2>
+      <button type="button" class="drawer-close" id="bagCloseBtn" aria-label="Fechar sacola">Fechar</button>
+    </div>
+    <div class="drawer-body bag-body" id="bagBody"></div>
+  </aside>
+
+  <!-- Modal de Pagamento / Confirmacao Mercado Pago -->
+  <dialog class="checkout-dialog" id="paymentDialog" aria-labelledby="paymentDialogTitle">
+    <div class="dialog-content" id="paymentDialogBody"></div>
+  </dialog>
+
+  <div class="toast-region" id="toastRegion" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/store.js"></script>
+</body>
+</html>

@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Painel Admin e PDV | Cléo Modas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/admin.css">
+</head>
+<body>
+  <!-- Tela de Login Direta -->
+  <main class="login-screen" id="loginScreen">
+    <section class="login-panel" aria-labelledby="loginTitle">
+      <img src="./assets/real/logo-cleo-modas.png" alt="Cléo Modas" class="login-logo">
+      <h1 id="loginTitle">Gestão e Estoque</h1>
+      <p class="login-sub">Entre com a senha administrativa para controlar vendas no balcão, grade de peças e pedidos online.</p>
+      <form id="loginForm" class="login-form">
+        <div class="field-group">
+          <label for="adminPassInput">Senha administrativa</label>
+          <input type="password" id="adminPassInput" required placeholder="Digite a senha" autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn-primary">Entrar no painel</button>
+        <p class="form-error" id="loginError" hidden></p>
+      </form>
+      <a href="./" class="back-link">Voltar para a vitrine da loja</a>
+    </section>
+  </main>
+
+  <!-- Workspace Admin -->
+  <div class="admin-app" id="adminApp" hidden>
+    <header class="admin-header">
+      <div class="admin-header-inner">
+        <div class="admin-brand">
+          <img src="./assets/real/logo-cleo-modas-light.png" alt="Cléo Modas" class="admin-logo">
+          <span class="env-status" id="envStatusText">Carregando ambiente...</span>
+        </div>
+
+        <nav class="admin-tabs" role="tablist" aria-label="Seções do painel">
+          <button type="button" role="tab" class="tab-btn is-active" data-tab="resumo" aria-selected="true">Resumo</button>
+          <button type="button" role="tab" class="tab-btn" data-tab="pdv" aria-selected="false">PDV Balcão</button>
+          <button type="button" role="tab" class="tab-btn" data-tab="estoque" aria-selected="false">Produtos e Grade</button>
+          <button type="button" role="tab" class="tab-btn" data-tab="pedidos" aria-selected="false">Pedidos</button>
+        </nav>
+
+        <div class="admin-header-actions">
+          <a href="./" class="btn-secondary">Ver loja</a>
+          <button type="button" class="btn-secondary" id="logoutBtn">Sair</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="admin-main">
+      <!-- Aba Resumo -->
+      <section class="tab-panel" id="panel-resumo">
+        <div class="kpi-grid" id="kpiGrid"></div>
+
+        <div class="resumo-split">
+          <section class="surface-block">
+            <div class="block-head">
+              <h2>Alertas de estoque baixo</h2>
+              <button type="button" class="btn-secondary" id="refreshDashBtn">Atualizar</button>
+            </div>
+            <div id="lowStockList" class="table-wrap"></div>
+          </section>
+
+          <section class="surface-block">
+            <div class="block-head">
+              <h2>Últimas movimentações físicas</h2>
+            </div>
+            <div id="movementsList" class="table-wrap"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Aba PDV Balcao -->
+      <section class="tab-panel" id="panel-pdv" hidden>
+        <div class="pdv-layout">
+          <section class="surface-block">
+            <div class="block-head">
+              <h2>Baixa rápida no balcão</h2>
+              <input type="search" id="pdvSearchInput" class="search-input" placeholder="Buscar peça, SKU, cor ou tamanho...">
+            </div>
+            <div id="pdvCatalogTable" class="table-wrap"></div>
+          </section>
+
+          <aside class="surface-block pdv-cart-box">
+            <h2>Cupom da venda física</h2>
+            <div id="pdvCartItems" class="pdv-cart-items"></div>
+            <form id="pdvCheckoutForm" class="pdv-form">
+              <div class="field-group">
+                <label for="pdvCustomerName">Cliente (opcional)</label>
+                <input id="pdvCustomerName" placeholder="Cliente Balcão">
+              </div>
+              <div class="field-group">
+                <label for="pdvPaymentMethod">Forma de pagamento</label>
+                <select id="pdvPaymentMethod">
+                  <option value="pix_balcao">Pix na loja</option>
+                  <option value="dinheiro">Dinheiro</option>
+                  <option value="debito">Cartão de débito</option>
+                  <option value="credito_4x">Cartão de crédito (até 4x)</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="pdvDiscount">Desconto (R$)</label>
+                <input id="pdvDiscount" type="number" min="0" step="0.01" value="0">
+              </div>
+              <div class="pdv-total-row">
+                <span>Total da venda</span>
+                <strong id="pdvTotalLabel">R$ 0,00</strong>
+              </div>
+              <button type="submit" class="btn-primary" id="pdvSubmitBtn">Finalizar venda e baixar estoque</button>
+            </form>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Aba Produtos e Grade -->
+      <section class="tab-panel" id="panel-estoque" hidden>
+        <div class="toolbar-row">
+          <input type="search" id="stockSearchInput" class="search-input" placeholder="Filtrar produtos por nome, marca ou SKU...">
+          <button type="button" class="btn-primary" id="openNewProductBtn">Cadastrar nova peça</button>
+        </div>
+        <div id="productsStockList" class="products-stock-list"></div>
+      </section>
+
+      <!-- Aba Pedidos -->
+      <section class="tab-panel" id="panel-pedidos" hidden>
+        <div class="toolbar-row">
+          <div class="filter-group">
+            <select id="ordersStatusFilter" aria-label="Filtrar por status">
+              <option value="todos">Todos os status</option>
+              <option value="aguardando_pagamento">Aguardando pagamento</option>
+              <option value="pago">Pago</option>
+              <option value="separacao">Em separação</option>
+              <option value="pronto_retirada">Pronto para retirada</option>
+              <option value="enviado">Enviado</option>
+              <option value="entregue">Entregue</option>
+              <option value="cancelado">Cancelado</option>
+            </select>
+            <select id="ordersChannelFilter" aria-label="Filtrar por canal">
+              <option value="todos">Online + Balcão</option>
+              <option value="online">Somente Online</option>
+              <option value="balcao">Somente Balcão</option>
+            </select>
+          </div>
+          <button type="button" class="btn-secondary" id="refreshOrdersBtn">Atualizar pedidos</button>
+        </div>
+        <div id="ordersList" class="orders-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Dialog Novo Produto -->
+  <dialog class="admin-dialog" id="newProductDialog" aria-labelledby="newProductTitle">
+    <form id="newProductForm" class="dialog-form">
+      <div class="dialog-head">
+        <h2 id="newProductTitle">Cadastrar nova peça</h2>
+        <button type="button" class="btn-secondary" id="closeNewProductBtn">Fechar</button>
+      </div>
+      <div class="form-grid-2">
+        <div class="field-group">
+          <label for="npName">Nome da peça</label>
+          <input id="npName" required placeholder="Ex: Vestido Midi Linho">
+        </div>
+        <div class="field-group">
+          <label for="npBrand">Marca</label>
+          <input id="npBrand" value="Cléo Seleção" required>
+        </div>
+        <div class="field-group">
+          <label for="npCategory">Departamento</label>
+          <select id="npCategory">
+            <option value="Feminino">Feminino</option>
+            <option value="Masculino">Masculino</option>
+            <option value="Plus Size">Plus Size</option>
+            <option value="Infantil &amp; Bebê">Infantil &amp; Bebê</option>
+            <option value="Acessórios">Acessórios</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="npPrice">Preço (R$)</label>
+          <input id="npPrice" type="number" step="0.01" min="1" required placeholder="89.90">
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="npDesc">Descrição</label>
+        <textarea id="npDesc" rows="2" placeholder="Tecido, modelagem e detalhes da peça"></textarea>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field-group">
+          <label for="npPhotoFile">Subir foto da peça (JPG/PNG/WEBP)</label>
+          <input id="npPhotoFile" type="file" accept="image/png,image/jpeg,image/webp">
+        </div>
+        <div class="field-group">
+          <label for="npImageUrl">Ou caminho da imagem</label>
+          <input id="npImageUrl" value="./assets/real/look-colete-marrom.jpg">
+        </div>
+      </div>
+
+      <div class="variant-builder">
+        <h3>Primeira variante de estoque (Cor x Tamanho)</h3>
+        <div class="form-grid-4">
+          <div class="field-group">
+            <label for="npSku">SKU</label>
+            <input id="npSku" required placeholder="CM-VST-CAR-M">
+          </div>
+          <div class="field-group">
+            <label for="npColorName">Cor</label>
+            <input id="npColorName" required value="Caramelo">
+          </div>
+          <div class="field-group">
+            <label for="npSize">Tamanho</label>
+            <input id="npSize" required value="M">
+          </div>
+          <div class="field-group">
+            <label for="npQty">Qtd física</label>
+            <input id="npQty" type="number" min="0" required value="5">
+          </div>
+        </div>
+      </div>
+
+      <div class="dialog-foot">
+        <button type="submit" class="btn-primary">Salvar peça e estoque</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog Nova Variante -->
+  <dialog class="admin-dialog" id="newVariantDialog" aria-labelledby="newVariantTitle">
+    <form id="newVariantForm" class="dialog-form">
+      <div class="dialog-head">
+        <h2 id="newVariantTitle">Adicionar cor ou tamanho</h2>
+        <button type="button" class="btn-secondary" id="closeNewVariantBtn">Fechar</button>
+      </div>
+      <input type="hidden" id="nvProductId">
+      <p id="nvProductLabel" class="muted-note"></p>
+      <div class="form-grid-2">
+        <div class="field-group">
+          <label for="nvSku">SKU</label>
+          <input id="nvSku" required placeholder="CM-COD-COR-TAM">
+        </div>
+        <div class="field-group">
+          <label for="nvColorName">Nome da cor</label>
+          <input id="nvColorName" required placeholder="Marrom">
+        </div>
+        <div class="field-group">
+          <label for="nvColorHex">Cor visual (hex)</label>
+          <input id="nvColorHex" type="color" value="#8C5A3C">
+        </div>
+        <div class="field-group">
+          <label for="nvSize">Tamanho</label>
+          <input id="nvSize" required placeholder="G">
+        </div>
+        <div class="field-group">
+          <label for="nvQty">Quantidade inicial</label>
+          <input id="nvQty" type="number" min="0" value="4" required>
+        </div>
+        <div class="field-group">
+          <label for="nvMinQty">Estoque mínimo alerta</label>
+          <input id="nvMinQty" type="number" min="0" value="2" required>
+        </div>
+      </div>
+      <div class="dialog-foot">
+        <button type="submit" class="btn-primary">Adicionar à grade</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast-region" id="adminToastRegion" aria-live="polite"></div>
+
+  <script type="module" src="./js/admin.js"></script>
+</body>
+</html>

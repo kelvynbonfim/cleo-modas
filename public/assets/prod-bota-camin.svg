@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" fill="none">
+  <defs>
+    <radialGradient id="atelierBg4" cx="50%" cy="42%" r="68%">
+      <stop offset="0%" stop-color="#FAF6F0"/>
+      <stop offset="100%" stop-color="#EDE1D0"/>
+    </radialGradient>
+    <linearGradient id="washCaramel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C98A5E" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#8C5A3C" stop-opacity="0.42"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="800" fill="url(#atelierBg4)"/>
+  <line x1="100" y1="556" x2="500" y2="556" stroke="#8C5A3C" stroke-opacity="0.25" stroke-width="1.5"/>
+  <rect x="118" y="556" width="364" height="24" rx="4" fill="#E3D3BE" fill-opacity="0.55"/>
+
+  <!-- Bota traseira em croqui -->
+  <path d="M174 268l82 8 6 146c14 28 48 48 64 72 8 12 2 32-20 36H160v-74l14-188z" fill="#B67B52" fill-opacity="0.26" stroke="#6E4730" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M158 530h168v16H158z" stroke="#6E4730" stroke-width="1.8" fill="#4A3020" fill-opacity="0.2"/>
+
+  <!-- Bota frontal em croqui -->
+  <path d="M270 294l90 6 8 140c18 28 60 48 84 70 12 10 4 32-22 36H256v-76l14-176z" fill="url(#washCaramel)" stroke="#5A3825" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M268 320q47 10 94 0" stroke="#5A3825" stroke-width="1.6"/>
+  <path d="M280 462l114 14" stroke="#5A3825" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>
+  <!-- Tira e fivela delicada -->
+  <rect x="262" y="424" width="110" height="14" rx="4" stroke="#5A3825" stroke-width="1.6" fill="#8C5A3C" fill-opacity="0.28"/>
+  <rect x="336" y="419" width="20" height="24" rx="3" stroke="#5A3825" stroke-width="2" fill="#FAF6F0"/>
+  <!-- Solado -->
+  <path d="M252 544h206v18H252z" stroke="#5A3825" stroke-width="2" fill="#3B2820" fill-opacity="0.32"/>
+</svg>

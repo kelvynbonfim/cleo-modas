@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" fill="none">
+  <defs>
+    <radialGradient id="atelierBg3" cx="50%" cy="40%" r="68%">
+      <stop offset="0%" stop-color="#FAF6F0"/>
+      <stop offset="100%" stop-color="#EFE5D6"/>
+    </radialGradient>
+    <pattern id="finePlaid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <rect width="48" height="48" fill="#C9A27E" fill-opacity="0.22"/>
+      <line x1="16" y1="0" x2="16" y2="48" stroke="#6E4730" stroke-opacity="0.32" stroke-width="2"/>
+      <line x1="0" y1="16" x2="48" y2="16" stroke="#6E4730" stroke-opacity="0.32" stroke-width="2"/>
+      <line x1="36" y1="0" x2="36" y2="48" stroke="#B67B52" stroke-opacity="0.42" stroke-width="6"/>
+      <line x1="0" y1="36" x2="48" y2="36" stroke="#B67B52" stroke-opacity="0.42" stroke-width="6"/>
+    </pattern>
+  </defs>
+  <rect width="600" height="800" fill="url(#atelierBg3)"/>
+  <line x1="300" y1="68" x2="300" y2="720" stroke="#8C5A3C" stroke-opacity="0.12" stroke-width="1" stroke-dasharray="4 6"/>
+  <ellipse cx="300" cy="700" rx="135" ry="12" fill="#3B2820" opacity="0.07"/>
+
+  <!-- Cabide -->
+  <path d="M300 78c0-13 11-20 18-15 6 4 2 14-8 18l-10 7" stroke="#8C5A3C" stroke-width="2" stroke-linecap="round"/>
+  <path d="M198 148q102-44 204 0" stroke="#6E4730" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- Preenchimento xadrez aquarelado -->
+  <path d="M188 162l64-24h96l64 24 74 142-14 256-48 2-14-230-4 304q-106 24-212 0l-4-304-14 230-48-2-14-256 74-142z" fill="url(#finePlaid)"/>
+
+  <!-- Traco fino editorial -->
+  <path d="M252 138h96l64 24-6 474q-106 24-212 0l-6-474 64-24z" stroke="#5A3825" stroke-width="2.1" stroke-linejoin="round"/>
+  <path d="M188 162l-74 142 14 256 48 2 18-242M412 162l74 142-14 256-48 2-18-242" stroke="#5A3825" stroke-width="2" stroke-linejoin="round"/>
+  <!-- Gola e vista -->
+  <path d="M252 138l48 44-58 8 10-52zM348 138l-48 44 58 8-10-52z" fill="#FAF6F0" fill-opacity="0.7" stroke="#5A3825" stroke-width="1.8" stroke-linejoin="round"/>
+  <rect x="292" y="182" width="16" height="464" stroke="#5A3825" stroke-width="1.5" fill="#FAF6F0" fill-opacity="0.45"/>
+  <circle cx="300" cy="216" r="3.5" fill="#5A3825"/>
+  <circle cx="300" cy="280" r="3.5" fill="#5A3825"/>
+  <circle cx="300" cy="344" r="3.5" fill="#5A3825"/>
+  <circle cx="300" cy="408" r="3.5" fill="#5A3825"/>
+  <circle cx="300" cy="472" r="3.5" fill="#5A3825"/>
+  <circle cx="300" cy="536" r="3.5" fill="#5A3825"/>
+  <circle cx="300" cy="600" r="3.5" fill="#5A3825"/>
+  <path d="M334 254h50v52q-25 14-50 0v-52z" stroke="#5A3825" stroke-width="1.6"/>
+</svg>
