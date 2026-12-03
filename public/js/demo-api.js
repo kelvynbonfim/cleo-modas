@@ -1,6 +1,7 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
 const CLOUD_DB_KEY = 'cleo_modas_cloud_db_v1';
+const DEMO_SESSION_KEY = 'cleo_admin_demo_session';
 
 const INITIAL_PRODUCTS = [
   {
@@ -609,9 +610,68 @@ function handleCloudFallback(apiPath, options = {}) {
     return jsonResp(200, { order: { ...order, items: db.order_items.filter((i) => i.order_id === order.id) } });
   }
 
+  // Modo demonstração: sem senha de verdade (qualquer senha entra). Nada sensível mora aqui.
   if (p === '/api/admin/login' && method === 'POST') {
-    if (body.password !== 'cleo1982') return jsonResp(401, { error: 'Senha incorreta.' });
-    return jsonResp(200, { token: 'demo-cloud-token' });
+    sessionStorage.setItem(DEMO_SESSION_KEY, '1');
+    return jsonResp(200, { token: 'demo-cloud-token', email: 'demo@local' });
+  }
+
+  if (p === '/api/admin/session' && method === 'GET') {
+    if (!sessionStorage.getItem(DEMO_SESSION_KEY)) return jsonResp(401, { error: 'Sessão expirada. Entre novamente.' });
+    return jsonResp(200, { email: 'demo@local' });
+  }
+
+  if (p === '/api/admin/logout' && method === 'POST') {
+    sessionStorage.removeItem(DEMO_SESSION_KEY);
+    return jsonResp(200, { ok: true });
+  }
+
+  if (p === '/api/admin/push-subscription' && method === 'POST') {
+    return jsonResp(201, { ok: true });
+  }
+
+  const prodPatchMatch = p.match(/^\/api\/admin\/products\/([^/]+)$/);
+  if (prodPatchMatch && method === 'PATCH') {
+    const prod = db.products.find((pr) => pr.id === prodPatchMatch[1]);
+    if (!prod) return jsonResp(404, { error: 'Peça não encontrada.' });
+    for (const k of ['name', 'brand', 'category', 'description', 'price_cents', 'weight_g', 'image_url', 'images', 'active', 'featured']) {
+      if (body[k] !== undefined) prod[k] = body[k];
+    }
+    saveCloudDb(db);
+    return jsonResp(200, { product: hydrateCloudProducts(db, { includeInactive: true }).find((pr) => pr.id === prod.id) });
+  }
+
+  const varPatchMatch = p.match(/^\/api\/admin\/variants\/([^/]+)$/);
+  if (varPatchMatch && method === 'PATCH') {
+    const v = db.product_variants.find((vr) => vr.id === varPatchMatch[1]);
+    if (!v) return jsonResp(404, { error: 'Variante não encontrada.' });
+    for (const k of ['color_name', 'color_hex', 'size', 'min_stock_qty', 'active']) {
+      if (body[k] !== undefined) v[k] = body[k];
+    }
+    saveCloudDb(db);
+    return jsonResp(200, { variant: v });
+  }
+
+  const counterMatch = p.match(/^\/api\/admin\/variants\/([^/]+)\/counter-sale$/);
+  if (counterMatch && method === 'POST') {
+    const v = db.product_variants.find((vr) => vr.id === counterMatch[1]);
+    if (!v) return jsonResp(404, { error: 'Variante não encontrada.' });
+    const qty = Number(body.qty || 1);
+    if (qty <= 0 || v.stock_qty < qty) return jsonResp(400, { error: 'Estoque insuficiente.' });
+    v.stock_qty -= qty;
+    const prod = db.products.find((pr) => pr.id === v.product_id);
+    db.stock_movements.unshift({
+      id: makeUuid(),
+      variant_id: v.id,
+      product_name: prod?.name || 'Peça',
+      sku: v.sku,
+      delta: -qty,
+      reason: 'venda_balcao',
+      notes: 'Venda na loja física',
+      created_at: new Date().toISOString()
+    });
+    saveCloudDb(db);
+    return jsonResp(200, { variant: v });
   }
 
   if (p === '/api/admin/dashboard' && method === 'GET') {
@@ -658,14 +718,16 @@ function handleCloudFallback(apiPath, options = {}) {
     const pid = makeUuid();
     const prod = {
       id: pid,
-      slug: `${String(body.name || 'peca').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${pid.slice(0, 4)}`,
+      slug: body.slug || `${String(body.name || 'peca').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${pid.slice(0, 4)}`,
       name: body.name,
       brand: body.brand || 'Cléo Modas',
       category: body.category || 'Feminino',
       description: body.description || '',
       price_cents: Number(body.price_cents || 0),
+      weight_g: Number(body.weight_g || 300),
       installments: 4,
       image_url: normalizeAssetUrl(body.image_url),
+      images: Array.isArray(body.images) ? body.images : [],
       featured: true,
       active: true,
       created_at: new Date().toISOString()
@@ -685,7 +747,7 @@ function handleCloudFallback(apiPath, options = {}) {
       });
     }
     saveCloudDb(db);
-    return jsonResp(201, { product: prod });
+    return jsonResp(201, { product: hydrateCloudProducts(db, { includeInactive: true }).find((pr) => pr.id === pid) });
   }
 
   const addVarMatch = p.match(/^\/api\/admin\/products\/([^/]+)\/variants$/);
@@ -711,6 +773,7 @@ function handleCloudFallback(apiPath, options = {}) {
     const v = db.product_variants.find((vr) => vr.id === stockMatch[1]);
     if (!v) return jsonResp(404, { error: 'Variante não encontrada.' });
     const next = v.stock_qty + Number(body.delta || 0);
+    if (!Number(body.delta)) return jsonResp(400, { error: 'Variação de estoque deve ser diferente de zero.' });
     if (next < 0) return jsonResp(400, { error: 'Estoque insuficiente.' });
     v.stock_qty = next;
     const prod = db.products.find((pr) => pr.id === v.product_id);
@@ -721,6 +784,7 @@ function handleCloudFallback(apiPath, options = {}) {
       sku: v.sku,
       delta: Number(body.delta),
       reason: body.reason || 'ajuste_manual',
+      notes: body.notes || '',
       created_at: new Date().toISOString()
     });
     saveCloudDb(db);
@@ -814,6 +878,7 @@ function handleCloudFallback(apiPath, options = {}) {
       }
     }
     order.status = body.status;
+    if (body.tracking_code !== undefined) order.tracking_code = String(body.tracking_code).trim();
     saveCloudDb(db);
     return jsonResp(200, { order, restoredItems });
   }
