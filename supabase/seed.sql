@@ -1,7 +1,6 @@
 -- Seed Inicial com Produtos Reais da Cleo Modas (@_cleomodas_)
 -- Execute apos migrations/001_loja_online.sql no SQL Editor do Supabase (idempotente)
 
-with inserted_products as (
   insert into public.products (slug, name, brand, category, description, price_cents, installments, image_url, featured, active, weight_g)
   values
     ('blusinha-colete-importado', 'Blusinha Colete Tecido Importado', 'Cléo Seleção', 'Feminino', 'Colete feminino em tecido importado com decote V e quatro botões frontais. Caimento estruturado disponível em 6 cores.', 6750, 4, '/assets/real/look-colete-marrom.jpg', true, true, 250),
@@ -12,9 +11,8 @@ with inserted_products as (
     ('jaqueta-masculina-diametro', 'Jaqueta Masculina Diâmetro', 'Diâmetro', 'Masculino', 'Jaqueta masculina puffer Diâmetro com gola alta, zíper frontal e acabamento térmico para dias frios.', 27990, 4, '/assets/real/look-jaqueta-diametro.jpg', true, true, 900),
     ('camisa-polo-village', 'Camisa Polo Piquê Village', 'Village', 'Plus Size', 'Camisa polo em malha piquê com gola estruturada e opções tradicionais e plus size.', 9750, 4, '/assets/prod-polo-village.jpg', false, true, 300),
     ('bota-infantil-camin', 'Bota Infantil Feminina Camin', 'Camin', 'Infantil & Bebê', 'Bota infantil feminina marca Camin com zíper lateral, palmilha macia e solado antiderrapante do 21 ao 27.', 11490, 4, '/assets/prod-bota-camin.svg', true, true, 500)
-  on conflict (slug) do nothing
-  returning id, slug
-)
+  on conflict (slug) do nothing;
+
 insert into public.product_variants (product_id, sku, color_name, color_hex, size, stock_qty, min_stock_qty)
 select p.id, v.sku, v.color_name, v.color_hex, v.size, v.stock_qty, v.min_stock_qty
 from public.products p

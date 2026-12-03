@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const migration = readFileSync(join(here, '..', 'migrations', '001_loja_online.sql'), 'utf8');
+const migration = ['001_loja_online.sql', '002_grants.sql'].map((f) => readFileSync(join(here, '..', 'migrations', f), 'utf8')).join('\n');
 const seed = readFileSync(join(here, '..', 'seed.sql'), 'utf8');
 
 // Objetos que so existem no Supabase
