@@ -11,7 +11,10 @@ const state = {
   selectedColor: '',
   selectedSize: '',
   bag: loadBag(),
-  deliveryType: 'retirada',
+  deliveryType: 'entrega',
+  form: { name: '', email: '', phone: '', cpf: '', cep: '', rua: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '' },
+  shipping: { options: [], selectedId: null, status: 'idle', message: '', key: '' },
+  payment: 'pix',
   runwayEl: null
 };
 
@@ -1126,6 +1129,109 @@ function closeBagDrawer() {
   drawer.setAttribute('aria-hidden', 'true');
 }
 
+/* ---------- Checkout: utilidades ---------- */
+const PIX_DISCOUNT_RATE = 0.05;
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+const onlyDigits = (v) => String(v || '').replace(/\D/g, '');
+
+function maskPhone(v) {
+  const d = onlyDigits(v).slice(0, 11);
+  if (d.length <= 2) return d ? `(${d}` : '';
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+function maskCpf(v) {
+  const d = onlyDigits(v).slice(0, 11);
+  return d
+    .replace(/^(\d{3})(\d)/, '$1.$2')
+    .replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/^(\d{3})\.(\d{3})\.(\d{3})(\d)/, '$1.$2.$3-$4');
+}
+
+function maskCep(v) {
+  const d = onlyDigits(v).slice(0, 8);
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+}
+
+function isValidCpf(value) {
+  const d = onlyDigits(value);
+  if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+  for (const len of [9, 10]) {
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(d[i]) * (len + 1 - i);
+    const dv = ((sum * 10) % 11) % 10;
+    if (dv !== Number(d[len])) return false;
+  }
+  return true;
+}
+
+const MASKS = { phone: maskPhone, cpf: maskCpf, cep: maskCep };
+
+const FIELD_RULES = {
+  name: (v) => (v.trim().split(/\s+/).filter(Boolean).length >= 2 ? '' : 'Informe seu nome e sobrenome.'),
+  email: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) ? '' : 'Informe um e-mail válido, como nome@email.com.'),
+  phone: (v) => {
+    const d = onlyDigits(v);
+    return d.length >= 10 && d.length <= 11 && Number(d.slice(0, 2)) >= 11 ? '' : 'Informe o WhatsApp com DDD, como (11) 99999-9999.';
+  },
+  cpf: (v) => (isValidCpf(v) ? '' : 'CPF inválido. Confira os 11 números.'),
+  cep: (v) => (onlyDigits(v).length === 8 ? '' : 'Informe o CEP com 8 números.'),
+  rua: (v) => (v.trim() ? '' : 'Informe a rua.'),
+  numero: (v) => (v.trim() ? '' : 'Informe o número (ou S/N).'),
+  bairro: (v) => (v.trim() ? '' : 'Informe o bairro.'),
+  cidade: (v) => (v.trim() ? '' : 'Informe a cidade.'),
+  uf: (v) => (/^[A-Za-z]{2}$/.test(v.trim()) ? '' : 'Informe o estado com 2 letras.')
+};
+
+const bagSubtotal = () => state.bag.reduce((sum, item) => sum + item.price_cents * item.qty, 0);
+
+function selectedShippingOption() {
+  return state.shipping.options.find((o) => o.service_id === state.shipping.selectedId) || null;
+}
+
+function computeTotals() {
+  const subtotal = bagSubtotal();
+  const shipping = state.deliveryType === 'entrega' ? selectedShippingOption()?.price_cents ?? null : 0;
+  const discount = state.payment === 'pix' ? Math.round(subtotal * PIX_DISCOUNT_RATE) : 0;
+  const total = subtotal + (shipping || 0) - discount;
+  return { subtotal, shipping, discount, total };
+}
+
+function setFieldError(name, message) {
+  const input = document.querySelector(`#checkoutForm [name="${name}"]`);
+  const slot = document.querySelector(`#checkoutForm [data-error-for="${name}"]`);
+  if (slot) slot.textContent = message;
+  if (input) input.setAttribute('aria-invalid', message ? 'true' : 'false');
+}
+
+function validateField(name) {
+  const rule = FIELD_RULES[name];
+  if (!rule) return true;
+  const message = rule(state.form[name] || '');
+  setFieldError(name, message);
+  return !message;
+}
+
+function fieldHtml({ name, label, type = 'text', inputmode = '', autocomplete = '', placeholder = '', extra = '' }) {
+  return `
+    <div class="field-group">
+      <label for="f-${name}">${label}</label>
+      <input id="f-${name}" name="${name}" type="${type}" ${inputmode ? `inputmode="${inputmode}"` : ''} ${autocomplete ? `autocomplete="${autocomplete}"` : ''} placeholder="${placeholder}" value="${esc(state.form[name])}" ${extra}>
+      <p class="field-error" data-error-for="${name}" role="alert"></p>
+    </div>`;
+}
+
+/* ---------- Checkout: renderização ---------- */
 function renderBagDrawer() {
   const body = document.getElementById('bagBody');
   if (state.bag.length === 0) {
@@ -1137,9 +1243,7 @@ function renderBagDrawer() {
     return;
   }
 
-  const subtotal = state.bag.reduce((sum, item) => sum + item.price_cents * item.qty, 0);
-  const shipping = state.deliveryType === 'entrega' ? (state.config.shipping_flat_cents || 1500) : 0;
-  const total = subtotal + shipping;
+  const entrega = state.deliveryType === 'entrega';
 
   body.innerHTML = `
     <div class="bag-list">
@@ -1147,17 +1251,17 @@ function renderBagDrawer() {
         .map(
           (item) => `
           <div class="bag-item">
-            <img src="${item.image_url}" alt="${item.product_name}">
+            <img src="${esc(item.image_url)}" alt="${esc(item.product_name)}">
             <div>
-              <p class="bag-item-title">${item.product_name}</p>
-              <p class="bag-item-meta">${item.color_name} · Tam ${item.size} · ${formatMoney(item.price_cents)}</p>
+              <p class="bag-item-title">${esc(item.product_name)}</p>
+              <p class="bag-item-meta">${esc(item.color_name)} · Tam ${esc(item.size)} · ${formatMoney(item.price_cents)}</p>
               <div class="bag-item-controls">
                 <div class="qty-stepper">
-                  <button type="button" data-qty-dec="${item.variant_id}" aria-label="Diminuir">-</button>
+                  <button type="button" data-qty-dec="${esc(item.variant_id)}" aria-label="Diminuir">-</button>
                   <span>${item.qty}</span>
-                  <button type="button" data-qty-inc="${item.variant_id}" aria-label="Aumentar">+</button>
+                  <button type="button" data-qty-inc="${esc(item.variant_id)}" aria-label="Aumentar">+</button>
                 </div>
-                <button type="button" class="remove-btn" data-remove-var="${item.variant_id}">Remover</button>
+                <button type="button" class="remove-btn" data-remove-var="${esc(item.variant_id)}">Remover</button>
               </div>
             </div>
           </div>
@@ -1166,47 +1270,53 @@ function renderBagDrawer() {
         .join('')}
     </div>
 
-    <form class="checkout-form" id="checkoutForm">
-      <div class="field-group">
-        <label>Como prefere receber?</label>
-        <div class="delivery-toggle">
-          <button type="button" class="delivery-option ${state.deliveryType === 'retirada' ? 'is-active' : ''}" data-delivery="retirada">Retirar na loja (Grátis)</button>
-          <button type="button" class="delivery-option ${state.deliveryType === 'entrega' ? 'is-active' : ''}" data-delivery="entrega">Entrega (${formatMoney(state.config.shipping_flat_cents || 1500)})</button>
+    <form class="checkout-form" id="checkoutForm" novalidate>
+      <fieldset class="co-section">
+        <legend class="co-legend">Seus dados</legend>
+        ${fieldHtml({ name: 'name', label: 'Nome completo', autocomplete: 'name', placeholder: 'Seu nome completo' })}
+        ${fieldHtml({ name: 'email', label: 'E-mail', type: 'email', autocomplete: 'email', placeholder: 'voce@exemplo.com' })}
+        ${fieldHtml({ name: 'phone', label: 'WhatsApp', type: 'tel', inputmode: 'numeric', autocomplete: 'tel-national', placeholder: '(11) 99999-9999', extra: 'data-mask="phone"' })}
+        ${fieldHtml({ name: 'cpf', label: 'CPF', inputmode: 'numeric', autocomplete: 'off', placeholder: '000.000.000-00', extra: 'data-mask="cpf"' })}
+      </fieldset>
+
+      <fieldset class="co-section">
+        <legend class="co-legend">Como prefere receber?</legend>
+        <div class="delivery-toggle co-toggle">
+          <button type="button" class="delivery-option ${entrega ? 'is-active' : ''}" data-delivery="entrega" aria-pressed="${entrega}">Correios (PAC ou SEDEX)</button>
+          <button type="button" class="delivery-option ${!entrega ? 'is-active' : ''}" data-delivery="retirada" aria-pressed="${!entrega}">Retirar na loja (grátis)</button>
         </div>
-      </div>
+        ${
+          entrega
+            ? `
+          <div class="co-address">
+            ${fieldHtml({ name: 'cep', label: 'CEP', inputmode: 'numeric', autocomplete: 'postal-code', placeholder: '00000-000', extra: 'data-mask="cep"' })}
+            <p class="cep-status" id="cepStatus" aria-live="polite"></p>
+            ${fieldHtml({ name: 'rua', label: 'Rua', autocomplete: 'address-line1' })}
+            <div class="co-row">
+              ${fieldHtml({ name: 'numero', label: 'Número', inputmode: 'numeric', autocomplete: 'off' })}
+              ${fieldHtml({ name: 'complemento', label: 'Complemento (opcional)', autocomplete: 'address-line2' })}
+            </div>
+            ${fieldHtml({ name: 'bairro', label: 'Bairro', autocomplete: 'address-level3' })}
+            <div class="co-row co-row--city">
+              ${fieldHtml({ name: 'cidade', label: 'Cidade', autocomplete: 'address-level2' })}
+              ${fieldHtml({ name: 'uf', label: 'UF', autocomplete: 'address-level1', extra: 'maxlength="2"' })}
+            </div>
+            <div class="co-shipping" id="shippingOptions" aria-live="polite"></div>
+          </div>`
+            : `<p class="co-note">Retire na Av. Álvaro Guimarães, 611, Planalto, São Bernardo do Campo. Avisamos pelo WhatsApp quando estiver pronto.</p>`
+        }
+      </fieldset>
 
-      <div class="field-group">
-        <label for="custName">Nome completo</label>
-        <input id="custName" name="customer_name" required placeholder="Seu nome completo">
-      </div>
-      <div class="field-group">
-        <label for="custPhone">WhatsApp</label>
-        <input id="custPhone" name="customer_phone" required placeholder="(11) 99999-9999">
-      </div>
-      <div class="field-group">
-        <label for="custEmail">E-mail</label>
-        <input id="custEmail" name="customer_email" type="email" required placeholder="voce@exemplo.com">
-      </div>
-      ${
-        state.deliveryType === 'entrega'
-          ? `
-        <div class="field-group">
-          <label for="custAddress">Endereço completo para entrega</label>
-          <input id="custAddress" name="shipping_address" required placeholder="Rua, número, bairro e cidade">
-        </div>
-      `
-          : ''
-      }
+      <fieldset class="co-section">
+        <legend class="co-legend">Forma de pagamento</legend>
+        <div class="co-choices" id="paymentOptions"></div>
+      </fieldset>
 
-      <div class="bag-totals">
-        <div class="bag-total-row"><span>Subtotal</span><span>${formatMoney(subtotal)}</span></div>
-        <div class="bag-total-row"><span>${state.deliveryType === 'retirada' ? 'Retirada Av. Álvaro Guimarães, 611' : 'Entrega'}</span><span>${shipping === 0 ? 'Grátis' : formatMoney(shipping)}</span></div>
-        <div class="bag-total-row is-final"><span>Total (até 4x sem juros)</span><span>${formatMoney(total)}</span></div>
-      </div>
+      <div class="bag-totals" id="checkoutSummary" aria-live="polite"></div>
 
-      <button type="submit" class="btn-primary" id="submitCheckoutBtn">
-        Finalizar com Mercado Pago
-      </button>
+      <p class="form-error" id="checkoutError" role="alert"></p>
+      <button type="submit" class="btn-primary btn-block" id="submitCheckoutBtn">Ir para o pagamento</button>
+      <p class="co-note co-note--center">Você paga no ambiente seguro do Mercado Pago. A peça fica reservada por 30 minutos.</p>
     </form>
   `;
 
@@ -1221,16 +1331,218 @@ function renderBagDrawer() {
       state.bag = state.bag.filter((i) => i.variant_id !== btn.dataset.removeVar);
       saveBag();
       renderBagDrawer();
+      if (state.deliveryType === 'entrega') requestShippingQuote();
     });
   });
   body.querySelectorAll('[data-delivery]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (state.deliveryType === btn.dataset.delivery) return;
       state.deliveryType = btn.dataset.delivery;
       renderBagDrawer();
     });
   });
 
-  document.getElementById('checkoutForm').addEventListener('submit', handleCheckoutSubmit);
+  const form = document.getElementById('checkoutForm');
+  form.querySelectorAll('input[name]').forEach((input) => {
+    input.addEventListener('input', () => onCheckoutInput(input));
+    input.addEventListener('blur', () => {
+      if (input.name !== 'complemento') validateField(input.name);
+    });
+  });
+  form.addEventListener('submit', handleCheckoutSubmit);
+
+  renderShippingOptions();
+  renderCheckoutSummary();
+  if (entrega && onlyDigits(state.form.cep).length === 8) requestShippingQuote();
+}
+
+function onCheckoutInput(input) {
+  const name = input.name;
+  if (MASKS[name]) input.value = MASKS[name](input.value);
+  if (name === 'uf') input.value = input.value.toUpperCase().replace(/[^A-Z]/g, '');
+  state.form[name] = input.value;
+  if (input.getAttribute('aria-invalid') === 'true') validateField(name);
+  if (name === 'cep') {
+    if (onlyDigits(input.value).length === 8) {
+      lookupCep();
+      requestShippingQuote();
+    } else {
+      resetShipping();
+      renderShippingOptions();
+      renderCheckoutSummary();
+    }
+  }
+}
+
+function resetShipping() {
+  state.shipping = { options: [], selectedId: null, status: 'idle', message: '', key: '' };
+}
+
+function renderShippingOptions() {
+  const box = document.getElementById('shippingOptions');
+  if (!box) return;
+  const { status, options, selectedId, message } = state.shipping;
+  if (status === 'idle') {
+    box.innerHTML = '<p class="co-note">Informe o CEP para ver as opções de frete.</p>';
+    return;
+  }
+  if (status === 'loading') {
+    box.innerHTML = '<p class="co-note">Calculando o frete...</p>';
+    return;
+  }
+  if (status === 'error') {
+    box.innerHTML = `<p class="form-error">${esc(message)}</p><button type="button" class="btn-secondary btn-block" id="retryQuote">Tentar de novo</button>`;
+    document.getElementById('retryQuote').addEventListener('click', () => {
+      state.shipping.key = '';
+      requestShippingQuote();
+    });
+    return;
+  }
+  box.innerHTML = `
+    <span class="co-sublabel">Escolha o envio</span>
+    ${options
+      .map(
+        (o) => `
+      <label class="choice-card ${o.service_id === selectedId ? 'is-selected' : ''}">
+        <input type="radio" name="shipping" value="${o.service_id}" ${o.service_id === selectedId ? 'checked' : ''}>
+        <span class="choice-body">
+          <span class="choice-title">${esc(o.name)}</span>
+          <span class="choice-sub">chega em até ${o.days} ${o.days === 1 ? 'dia útil' : 'dias úteis'}</span>
+        </span>
+        <span class="choice-price">${formatMoney(o.price_cents)}</span>
+      </label>`
+      )
+      .join('')}
+    ${state.shipping.simulated ? '<p class="co-note">Valores de teste, até a integração com os Correios ser ativada.</p>' : ''}
+  `;
+  box.querySelectorAll('input[name="shipping"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      state.shipping.selectedId = Number(radio.value);
+      renderShippingOptions();
+      renderCheckoutSummary();
+    });
+  });
+}
+
+function renderPaymentOptions() {
+  const box = document.getElementById('paymentOptions');
+  if (!box) return;
+  const { subtotal, shipping } = computeTotals();
+  const ship = shipping || 0;
+  const pixTotal = subtotal + ship - Math.round(subtotal * PIX_DISCOUNT_RATE);
+  const cardTotal = subtotal + ship;
+  const installment = Math.round(cardTotal / 4);
+  box.innerHTML = `
+    <label class="choice-card choice-card--pix ${state.payment === 'pix' ? 'is-selected' : ''}">
+      <input type="radio" name="payment" value="pix" ${state.payment === 'pix' ? 'checked' : ''}>
+      <span class="choice-body">
+        <span class="choice-title">Pix <span class="choice-badge">5% de desconto</span></span>
+        <span class="choice-sub">Aprovação na hora</span>
+      </span>
+      <span class="choice-price">${formatMoney(pixTotal)}</span>
+    </label>
+    <label class="choice-card ${state.payment === 'cartao' ? 'is-selected' : ''}">
+      <input type="radio" name="payment" value="cartao" ${state.payment === 'cartao' ? 'checked' : ''}>
+      <span class="choice-body">
+        <span class="choice-title">Cartão de crédito</span>
+        <span class="choice-sub">até 4x de ${formatMoney(installment)} sem juros</span>
+      </span>
+      <span class="choice-price">${formatMoney(cardTotal)}</span>
+    </label>
+  `;
+  box.querySelectorAll('input[name="payment"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      state.payment = radio.value;
+      renderCheckoutSummary();
+    });
+  });
+}
+
+function renderCheckoutSummary() {
+  const box = document.getElementById('checkoutSummary');
+  if (!box) return;
+  const { subtotal, shipping, discount, total } = computeTotals();
+  const entrega = state.deliveryType === 'entrega';
+  let shippingText;
+  if (!entrega) shippingText = 'Grátis';
+  else if (shipping === null) shippingText = 'Informe o CEP';
+  else shippingText = formatMoney(shipping);
+  box.innerHTML = `
+    <div class="bag-total-row"><span>Subtotal</span><span>${formatMoney(subtotal)}</span></div>
+    <div class="bag-total-row"><span>${entrega ? 'Frete' : 'Retirada na loja'}</span><span>${shippingText}</span></div>
+    ${discount > 0 ? `<div class="bag-total-row is-discount"><span>Desconto Pix (5%)</span><span>- ${formatMoney(discount)}</span></div>` : ''}
+    <div class="bag-total-row is-final"><span>Total</span><span>${formatMoney(total)}</span></div>
+  `;
+  renderPaymentOptions();
+}
+
+/* ---------- Checkout: CEP e frete ---------- */
+let cepLookupSeq = 0;
+async function lookupCep() {
+  const cep = onlyDigits(state.form.cep);
+  const seq = ++cepLookupSeq;
+  const status = document.getElementById('cepStatus');
+  if (status) status.textContent = 'Buscando endereço...';
+  try {
+    const res = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
+    const data = await res.json();
+    if (seq !== cepLookupSeq) return;
+    if (data.erro) {
+      setFieldError('cep', 'CEP não encontrado. Confira os números.');
+      if (status) status.textContent = '';
+      return;
+    }
+    setFieldError('cep', '');
+    state.form.rua = data.logradouro || state.form.rua;
+    state.form.bairro = data.bairro || state.form.bairro;
+    state.form.cidade = data.localidade || state.form.cidade;
+    state.form.uf = data.uf || state.form.uf;
+    for (const n of ['rua', 'bairro', 'cidade', 'uf']) {
+      const el = document.querySelector(`#checkoutForm [name="${n}"]`);
+      if (el) el.value = state.form[n];
+      if (state.form[n]) setFieldError(n, '');
+    }
+    if (status) status.textContent = data.logradouro ? '' : 'Esse CEP não traz a rua. Preencha o endereço abaixo.';
+  } catch {
+    if (seq !== cepLookupSeq) return;
+    if (status) status.textContent = 'Não consegui buscar o endereço agora. Preencha manualmente.';
+  }
+}
+
+let quoteSeq = 0;
+async function requestShippingQuote() {
+  const cep = onlyDigits(state.form.cep);
+  if (cep.length !== 8) {
+    resetShipping();
+    renderShippingOptions();
+    renderCheckoutSummary();
+    return;
+  }
+  const items = state.bag.map((i) => ({ variant_id: i.variant_id, qty: i.qty }));
+  const key = `${cep}|${items.map((i) => `${i.variant_id}x${i.qty}`).join(',')}`;
+  if (state.shipping.key === key && (state.shipping.status === 'ok' || state.shipping.status === 'loading')) return;
+  const seq = ++quoteSeq;
+  state.shipping = { options: [], selectedId: null, status: 'loading', message: '', key };
+  renderShippingOptions();
+  renderCheckoutSummary();
+  try {
+    const res = await apiRequest('/api/shipping-quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cep, items })
+    });
+    const data = await res.json();
+    if (seq !== quoteSeq) return;
+    if (!res.ok) throw new Error(data.error || 'Não foi possível calcular o frete.');
+    const options = (data.options || []).slice().sort((a, b) => a.price_cents - b.price_cents);
+    if (!options.length) throw new Error('Nenhuma opção de frete para esse CEP. Fale com a gente no WhatsApp.');
+    state.shipping = { options, selectedId: options[0].service_id, status: 'ok', message: '', key, simulated: Boolean(data.simulated) };
+  } catch (err) {
+    if (seq !== quoteSeq) return;
+    state.shipping = { options: [], selectedId: null, status: 'error', message: err.message, key: '' };
+  }
+  renderShippingOptions();
+  renderCheckoutSummary();
 }
 
 function changeBagQty(variantId, delta) {
@@ -1254,137 +1566,75 @@ function changeBagQty(variantId, delta) {
   renderBagDrawer();
 }
 
+/* ---------- Checkout: envio ---------- */
 async function handleCheckoutSubmit(event) {
   event.preventDefault();
+  const entrega = state.deliveryType === 'entrega';
+  const errorBox = document.getElementById('checkoutError');
+  errorBox.textContent = '';
+
+  const names = ['name', 'email', 'phone', 'cpf', ...(entrega ? ['cep', 'rua', 'numero', 'bairro', 'cidade', 'uf'] : [])];
+  let firstInvalid = null;
+  for (const n of names) {
+    if (!validateField(n) && !firstInvalid) firstInvalid = n;
+  }
+  if (firstInvalid) {
+    errorBox.textContent = 'Confira os campos destacados acima.';
+    document.querySelector(`#checkoutForm [name="${firstInvalid}"]`)?.focus();
+    return;
+  }
+  if (entrega && !selectedShippingOption()) {
+    errorBox.textContent = 'Escolha uma opção de frete para continuar.';
+    return;
+  }
+
   const submitBtn = document.getElementById('submitCheckoutBtn');
   submitBtn.disabled = true;
-  submitBtn.textContent = 'Reservando e gerando pagamento...';
+  submitBtn.textContent = 'Reservando suas peças...';
 
-  const formData = new FormData(event.target);
+  const f = state.form;
   const payload = {
-    customer_name: formData.get('customer_name'),
-    customer_phone: formData.get('customer_phone'),
-    customer_email: formData.get('customer_email'),
-    delivery_type: state.deliveryType,
-    shipping_address: formData.get('shipping_address') || 'Retirada na loja Planalto SBC',
+    customer: { name: f.name.trim(), email: f.email.trim(), phone: onlyDigits(f.phone), cpf: onlyDigits(f.cpf) },
+    address: entrega
+      ? {
+          cep: onlyDigits(f.cep),
+          rua: f.rua.trim(),
+          numero: f.numero.trim(),
+          complemento: (f.complemento || '').trim(),
+          bairro: f.bairro.trim(),
+          cidade: f.cidade.trim(),
+          uf: f.uf.trim().toUpperCase()
+        }
+      : null,
+    delivery_type: entrega ? 'entrega' : 'retirada',
+    shipping_service_id: entrega ? state.shipping.selectedId : null,
+    payment_choice: state.payment,
     items: state.bag.map((i) => ({ variant_id: i.variant_id, qty: i.qty }))
   };
 
   try {
-    const res = await apiRequest('/api/orders', {
+    const res = await apiRequest('/api/checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Erro ao fechar pedido.');
-
+    if (!res.ok || !data.checkout_url) throw new Error(data.error || 'Não foi possível fechar o pedido. Tente de novo.');
     state.bag = [];
     saveBag();
-    closeBagDrawer();
-    await fetchStoreData();
-
-    if (data.simulated_payment) {
-      openSimulatedCheckoutDialog(data.order);
-    } else if (data.checkout_url) {
-      window.location.href = data.checkout_url;
-    }
+    window.location.href = data.checkout_url;
   } catch (err) {
-    showToast(err.message);
+    errorBox.textContent = err.message;
     submitBtn.disabled = false;
-    submitBtn.textContent = 'Finalizar com Mercado Pago';
+    submitBtn.textContent = 'Ir para o pagamento';
+    fetchStoreData();
   }
-}
-
-async function openSimulatedCheckoutDialog(order) {
-  const dialog = document.getElementById('paymentDialog');
-  const body = document.getElementById('paymentDialogBody');
-
-  body.innerHTML = `
-    <h2 id="paymentDialogTitle">Pedido ${order.order_number} reservado</h2>
-    <p>Modo demonstração ativo (para apresentar sem taxas reais). Simule a aprovação ou cancelamento do pagamento abaixo:</p>
-    <p><strong>Cliente:</strong> ${order.customer_name}<br>
-    <strong>Total:</strong> ${formatMoney(order.total_cents)} (${order.delivery_type === 'retirada' ? 'Retirada grátis' : 'Entrega'})</p>
-    <div class="dialog-actions">
-      <button type="button" class="btn-primary" id="simApproveBtn">Simular pagamento aprovado (Pix / Cartão)</button>
-      <button type="button" class="btn-secondary" id="simCancelBtn">Cancelar pedido e devolver ao estoque</button>
-    </div>
-  `;
-
-  dialog.showModal();
-
-  document.getElementById('simApproveBtn').addEventListener('click', async () => {
-    const res = await apiRequest(`/api/orders/${order.id}/simulate-payment`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ outcome: 'approve', payment_method: 'pix_mercadopago' })
-    });
-    const data = await res.json();
-    renderOrderResultDialog(data.order, 'Pagamento confirmado!');
-  });
-
-  document.getElementById('simCancelBtn').addEventListener('click', async () => {
-    const res = await apiRequest(`/api/orders/${order.id}/simulate-payment`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ outcome: 'cancel' })
-    });
-    const data = await res.json();
-    await fetchStoreData();
-    renderOrderResultDialog(
-      data.order,
-      `Pedido cancelado. ${data.restoredItems || 0} unidade(s) voltaram automaticamente ao estoque.`
-    );
-  });
-}
-
-function renderOrderResultDialog(order, headline) {
-  const dialog = document.getElementById('paymentDialog');
-  const body = document.getElementById('paymentDialogBody');
-  const waText = encodeURIComponent(
-    `Olá Cléo Modas! Acabei de fazer o pedido ${order.order_number} no valor de ${formatMoney(order.total_cents)}.`
-  );
-  body.innerHTML = `
-    <h2 id="paymentDialogTitle">${headline}</h2>
-    <p>Número do pedido: <strong>${order.order_number}</strong><br>Status: <strong>${order.status}</strong></p>
-    <div class="dialog-actions">
-      <a href="https://api.whatsapp.com/send?phone=${state.config.whatsapp_phone}&text=${waText}" target="_blank" rel="noopener noreferrer" class="btn-primary">Enviar pedido no WhatsApp</a>
-      <button type="button" class="btn-secondary" id="closeResultDialog">Continuar navegando</button>
-    </div>
-  `;
-  if (!dialog.open) dialog.showModal();
-  document.getElementById('closeResultDialog').addEventListener('click', () => {
-    dialog.close();
-    history.replaceState({}, '', window.location.pathname);
-  });
 }
 
 async function checkUrlReturnParams() {
   const params = new URLSearchParams(window.location.search);
-  const simOrderId = params.get('checkout_sim');
-  const mpOrderId = params.get('order');
-  const mpStatus = params.get('mp_status');
   const pecaParam = params.get('peca');
-
-  if (simOrderId) {
-    const res = await apiRequest(`/api/orders/${encodeURIComponent(simOrderId)}`);
-    if (res.ok) {
-      const { order } = await res.json();
-      openSimulatedCheckoutDialog(order);
-    }
-  } else if (mpOrderId && mpStatus) {
-    const res = await apiRequest(`/api/orders/${encodeURIComponent(mpOrderId)}`);
-    if (res.ok) {
-      const { order } = await res.json();
-      const msg =
-        mpStatus === 'approved'
-          ? 'Pagamento aprovado pelo Mercado Pago!'
-          : mpStatus === 'pending'
-          ? 'Pagamento em processamento.'
-          : 'Pagamento não concluído.';
-      renderOrderResultDialog(order, msg);
-    }
-  } else if (pecaParam) {
+  if (pecaParam) {
     const target = state.products.find((p) => p.slug === pecaParam || p.id === pecaParam);
     if (target) openProductDrawer(target.id);
   }

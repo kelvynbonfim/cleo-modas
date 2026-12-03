@@ -1,0 +1,107 @@
+import { handleOptions, jsonResponse } from "../_shared/cors.ts";
+import { env, envFlag, siteUrl } from "../_shared/env.ts";
+import { serviceClient } from "../_shared/supabase.ts";
+import { quoteForCart } from "../_shared/shipping.ts";
+import { buildPreferenceBody, createPreference, type OrderItemRow, type OrderRow } from "../_shared/mercadopago.ts";
+import { validateCheckout } from "../_shared/validation.ts";
+
+Deno.serve(async (req) => {
+  const origins = env("ALLOWED_ORIGINS");
+  const pre = handleOptions(req, origins);
+  if (pre) return pre;
+  const reply = (body: unknown, status = 200) => jsonResponse(req, origins, body, status);
+  if (req.method !== "POST") return reply({ error: "Método não permitido." }, 405);
+
+  let orderId: string | null = null;
+  const db = (() => { try { return serviceClient(); } catch { return null; } })();
+  if (!db) return reply({ error: "Loja não configurada no servidor." }, 500);
+
+  try {
+    const parsed = validateCheckout(await req.json().catch(() => ({})));
+    if (!parsed.ok) return reply({ error: parsed.error }, 400);
+    const input = parsed.value;
+
+    // Frete sempre recalculado no servidor.
+    let shippingCents = 0;
+    let shippingName = "Retirada na loja";
+    if (input.delivery_type === "entrega") {
+      let quote;
+      try {
+        quote = await quoteForCart(db, input.address!.cep, input.items);
+      } catch (e) {
+        console.error("[checkout] frete", e);
+        return reply({ error: "Não foi possível calcular o frete agora. Tente de novo." }, 502);
+      }
+      const opt = quote.options.find((o) => o.service_id === input.shipping_service_id);
+      if (!opt) return reply({ error: "Essa opção de frete não está mais disponível. Escolha o frete de novo." }, 422);
+      shippingCents = opt.price_cents;
+      shippingName = opt.name;
+    }
+
+    const a = input.address;
+    const addressText = a
+      ? `${a.rua}, ${a.numero}${a.complemento ? ` - ${a.complemento}` : ""} - ${a.bairro}, ${a.cidade}/${a.uf} - CEP ${a.cep}`
+      : "";
+    const pOrder = {
+      customer_name: input.customer.name,
+      customer_email: input.customer.email,
+      customer_phone: input.customer.phone,
+      customer_cpf: input.customer.cpf,
+      delivery_type: input.delivery_type,
+      payment_choice: input.payment_choice,
+      shipping_cents: shippingCents,
+      shipping_service: shippingName,
+      shipping_service_id: input.shipping_service_id,
+      shipping_cep: a?.cep ?? null,
+      shipping_address: addressText,
+      shipping_address_json: a,
+    };
+    const pItems = input.items.map((i) => ({ variant_id: i.variant_id, qty: i.qty }));
+
+    const { data, error } = await db.rpc("create_order_reserving", { p_order: pOrder, p_items: pItems });
+    if (error) {
+      // Erros do banco (estoque, variante inválida) são mensagens já em português.
+      return reply({ error: error.message || "Não foi possível criar o pedido." }, 409);
+    }
+    const order = (Array.isArray(data) ? data[0] : data) as OrderRow;
+    orderId = order.id;
+
+    const { data: rows, error: itemsErr } = await db
+      .from("order_items")
+      .select("sku, product_name, color_name, size, qty, unit_price_cents")
+      .eq("order_id", order.id);
+    if (itemsErr) throw itemsErr;
+    const items = (rows ?? []) as OrderItemRow[];
+
+    const base = siteUrl();
+    const tokenEnc = encodeURIComponent(order.public_token);
+    const mpToken = env("MP_ACCESS_TOKEN");
+
+    let preferenceId: string;
+    let checkoutUrl: string;
+    if (!mpToken) {
+      preferenceId = `SIM-PREF-${order.order_number}`;
+      checkoutUrl = `${base}/pedido.html?token=${tokenEnc}&simular=1`;
+    } else {
+      const body = buildPreferenceBody(order, items, { siteUrl: base, supabaseUrl: env("SUPABASE_URL") });
+      const pref = await createPreference(mpToken, body);
+      preferenceId = pref.id;
+      checkoutUrl = pref.checkoutUrl;
+    }
+    await db.from("orders").update({ mp_preference_id: preferenceId }).eq("id", order.id);
+
+    return reply({ order_number: order.order_number, public_token: order.public_token, checkout_url: checkoutUrl });
+  } catch (e) {
+    console.error("[checkout]", e);
+    if (orderId) {
+      // Devolve o estoque reservado: expira a reserva e roda a limpeza.
+      try {
+        await db.from("orders").update({ reserved_until: new Date(Date.now() - 1000).toISOString() }).eq("id", orderId);
+        await db.rpc("release_expired_orders");
+      } catch (e2) {
+        console.error("[checkout] falha ao liberar reserva", e2);
+      }
+    }
+    return reply({ error: "Não foi possível iniciar o pagamento agora. Tente de novo em instantes." }, 502);
+  }
+});

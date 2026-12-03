@@ -1,3 +1,5 @@
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+
 const CLOUD_DB_KEY = 'cleo_modas_cloud_db_v1';
 
 const INITIAL_PRODUCTS = [
@@ -305,6 +307,24 @@ function jsonResp(status, data) {
   };
 }
 
+function restoreOrderStock(db, order) {
+  for (const item of db.order_items.filter((i) => i.order_id === order.id)) {
+    const v = db.product_variants.find((vr) => vr.id === item.variant_id);
+    if (!v) continue;
+    v.stock_qty += item.qty;
+    db.stock_movements.unshift({
+      id: makeUuid(),
+      variant_id: v.id,
+      product_name: item.product_name,
+      sku: item.sku,
+      delta: item.qty,
+      reason: 'estorno_cancelamento',
+      reference_id: order.order_number,
+      created_at: new Date().toISOString()
+    });
+  }
+}
+
 function handleCloudFallback(apiPath, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const body = options.body ? JSON.parse(options.body) : {};
@@ -324,6 +344,166 @@ function handleCloudFallback(apiPath, options = {}) {
 
   if (p === '/api/products' && method === 'GET') {
     return jsonResp(200, { products: hydrateCloudProducts(db) });
+  }
+
+  const prodMatch = p.match(/^\/api\/products\/([^/]+)$/);
+  if (prodMatch && method === 'GET') {
+    const key = decodeURIComponent(prodMatch[1]);
+    const found = hydrateCloudProducts(db).find((pr) => pr.id === key || pr.slug === key);
+    if (!found) return jsonResp(404, { error: 'Peça não encontrada.' });
+    return jsonResp(200, { product: found });
+  }
+
+  if (p === '/api/shipping-quote' && method === 'POST') {
+    const cep = String(body.cep || '').replace(/\D/g, '');
+    if (cep.length !== 8) return jsonResp(400, { error: 'CEP inválido.' });
+    if (!Array.isArray(body.items) || !body.items.length) return jsonResp(400, { error: 'Sacola vazia.' });
+    return jsonResp(200, {
+      simulated: true,
+      options: [
+        { service_id: 1, name: 'PAC', price_cents: 2500, days: 8 },
+        { service_id: 2, name: 'SEDEX', price_cents: 4000, days: 3 }
+      ]
+    });
+  }
+
+  if (p === '/api/checkout' && method === 'POST') {
+    const items = Array.isArray(body.items) ? body.items : [];
+    const customer = body.customer || {};
+    if (!items.length) return jsonResp(400, { error: 'Adicione ao menos um item.' });
+    if (!customer.name || !customer.email || !customer.phone || !customer.cpf) {
+      return jsonResp(400, { error: 'Preencha todos os dados pessoais.' });
+    }
+    const deliveryType = body.delivery_type === 'entrega' ? 'entrega' : 'retirada';
+    const addr = body.address || null;
+    let shippingCents = 0;
+    let shippingName = '';
+    if (deliveryType === 'entrega') {
+      if (!addr || !addr.cep || !addr.rua || !addr.numero || !addr.cidade) {
+        return jsonResp(400, { error: 'Preencha o endereço de entrega.' });
+      }
+      const svc = { 1: ['PAC', 2500], 2: ['SEDEX', 4000] }[Number(body.shipping_service_id)];
+      if (!svc) return jsonResp(400, { error: 'Escolha uma opção de frete.' });
+      [shippingName, shippingCents] = svc;
+    }
+    const grouped = new Map();
+    for (const it of items) grouped.set(it.variant_id, (grouped.get(it.variant_id) || 0) + Number(it.qty || 0));
+    const resolved = [];
+    for (const [vid, qty] of grouped.entries()) {
+      const variant = db.product_variants.find((v) => v.id === vid);
+      const product = variant ? db.products.find((pr) => pr.id === variant.product_id) : null;
+      if (!variant || !product) return jsonResp(400, { error: 'Peça não encontrada.' });
+      if (variant.stock_qty < qty) {
+        return jsonResp(400, { error: `Estoque insuficiente: ${product.name} (${variant.color_name}, tam ${variant.size}).` });
+      }
+      resolved.push({ variant, product, qty });
+    }
+    const paymentChoice = body.payment_choice === 'cartao' ? 'cartao' : 'pix';
+    const subtotalCents = resolved.reduce((s, r) => s + r.product.price_cents * r.qty, 0);
+    const discountCents = paymentChoice === 'pix' ? Math.round(subtotalCents * 0.05) : 0;
+    const order = {
+      id: makeUuid(),
+      public_token: makeUuid(),
+      order_number: `CM-${Math.floor(1000 + Math.random() * 9000)}`,
+      channel: 'online',
+      status: 'aguardando_pagamento',
+      customer_name: customer.name,
+      customer_phone: customer.phone,
+      customer_email: customer.email,
+      delivery_type: deliveryType,
+      shipping_address: addr ? `${addr.rua}, ${addr.numero} ${addr.complemento || ''} - ${addr.bairro}, ${addr.cidade}/${addr.uf} - CEP ${addr.cep}` : 'Retirada na loja Planalto SBC',
+      shipping_address_json: addr,
+      shipping_service: shippingName,
+      shipping_service_id: deliveryType === 'entrega' ? Number(body.shipping_service_id) : null,
+      tracking_code: '',
+      payment_choice: paymentChoice,
+      shipping_cents: shippingCents,
+      subtotal_cents: subtotalCents,
+      discount_cents: discountCents,
+      total_cents: subtotalCents + shippingCents - discountCents,
+      payment_method: 'mercadopago_demo',
+      reserved_until: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      created_at: new Date().toISOString()
+    };
+    const orderItems = resolved.map((r) => ({
+      id: makeUuid(),
+      order_id: order.id,
+      product_id: r.product.id,
+      variant_id: r.variant.id,
+      product_name: r.product.name,
+      sku: r.variant.sku,
+      color_name: r.variant.color_name,
+      size: r.variant.size,
+      qty: r.qty,
+      unit_price_cents: r.product.price_cents
+    }));
+    for (const r of resolved) {
+      r.variant.stock_qty -= r.qty;
+      db.stock_movements.unshift({
+        id: makeUuid(),
+        variant_id: r.variant.id,
+        product_name: r.product.name,
+        sku: r.variant.sku,
+        delta: -r.qty,
+        reason: 'venda_online',
+        reference_id: order.order_number,
+        created_at: new Date().toISOString()
+      });
+    }
+    db.orders.unshift(order);
+    db.order_items.push(...orderItems);
+    saveCloudDb(db);
+    return jsonResp(201, {
+      order_number: order.order_number,
+      public_token: order.public_token,
+      checkout_url: `./pedido.html?token=${order.public_token}&simular=1`
+    });
+  }
+
+  if (p === '/api/order-status' && method === 'GET') {
+    const token = url.searchParams.get('token') || '';
+    const order = db.orders.find((o) => o.public_token && o.public_token === token);
+    if (!order) return jsonResp(404, { error: 'Pedido não encontrado.' });
+    if (order.status === 'aguardando_pagamento' && order.reserved_until && new Date(order.reserved_until) < new Date()) {
+      restoreOrderStock(db, order);
+      order.status = 'expirado';
+      saveCloudDb(db);
+    }
+    return jsonResp(200, {
+      order_number: order.order_number,
+      status: order.status,
+      created_at: order.created_at,
+      reserved_until: order.reserved_until,
+      payment_choice: order.payment_choice,
+      delivery_type: order.delivery_type,
+      shipping_service: order.shipping_service || '',
+      tracking_code: order.tracking_code || '',
+      subtotal_cents: order.subtotal_cents,
+      shipping_cents: order.shipping_cents,
+      discount_cents: order.discount_cents,
+      total_cents: order.total_cents,
+      items: db.order_items
+        .filter((i) => i.order_id === order.id)
+        .map((i) => ({
+          product_name: i.product_name,
+          color_name: i.color_name,
+          size: i.size,
+          qty: i.qty,
+          unit_price_cents: i.unit_price_cents
+        }))
+    });
+  }
+
+  if (p === '/api/simulate-payment' && method === 'GET') {
+    const token = url.searchParams.get('token') || '';
+    const result = url.searchParams.get('result') === 'reject' ? 'reject' : 'approve';
+    const order = db.orders.find((o) => o.public_token && o.public_token === token);
+    if (!order) return jsonResp(404, { error: 'Pedido não encontrado.' });
+    if (result === 'approve' && order.status === 'aguardando_pagamento') {
+      order.status = 'pago';
+      saveCloudDb(db);
+    }
+    return jsonResp(200, { ok: true, result });
   }
 
   if (p === '/api/orders' && method === 'POST') {
@@ -641,11 +821,22 @@ function handleCloudFallback(apiPath, options = {}) {
   return jsonResp(404, { error: 'Rota não disponível.' });
 }
 
+const SUPABASE_CONFIGURED = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+let supabaseApiPromise = null;
+
 export async function apiRequest(apiPath, options = {}) {
+  // 1) config.js preenchido -> Supabase
+  if (SUPABASE_CONFIGURED) {
+    supabaseApiPromise = supabaseApiPromise || import('./supabase-api.js');
+    const mod = await supabaseApiPromise;
+    return mod.handleSupabaseRequest(apiPath, options);
+  }
+  // 2) servidor Express ao vivo (legado)
   const live = await hasLiveBackend();
   if (live) {
     const relPath = apiPath.startsWith('/') ? `.${apiPath}` : apiPath;
     return fetch(relPath, options);
   }
+  // 3) demo em localStorage
   return handleCloudFallback(apiPath, options);
 }

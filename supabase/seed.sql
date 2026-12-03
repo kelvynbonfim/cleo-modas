@@ -1,17 +1,17 @@
 -- Seed Inicial com Produtos Reais da Cleo Modas (@_cleomodas_)
--- Execute apos o schema.sql no SQL Editor do Supabase
+-- Execute apos migrations/001_loja_online.sql no SQL Editor do Supabase (idempotente)
 
 with inserted_products as (
-  insert into public.products (slug, name, brand, category, description, price_cents, installments, image_url, featured, active)
+  insert into public.products (slug, name, brand, category, description, price_cents, installments, image_url, featured, active, weight_g)
   values
-    ('blusinha-colete-importado', 'Blusinha Colete Tecido Importado', 'Cléo Seleção', 'Feminino', 'Colete feminino em tecido importado com decote V e quatro botões frontais. Caimento estruturado disponível em 6 cores.', 6750, 4, '/assets/real/look-colete-marrom.jpg', true, true),
-    ('conjunto-feminino-plush', 'Conjunto Feminino Plush', 'Cléo Conforto', 'Feminino', 'Conjunto feminino em plush macio composto por casaco com capuz, zíper frontal e calça confortável.', 22790, 4, '/assets/real/look-plush-preto.jpg', true, true),
-    ('calca-moletom-wide-leg', 'Calça Moletom Wide Leg Flanelada', 'Cléo Casual', 'Feminino', 'Calça de moletom wide leg flanelada com cós anatômico, bolsos laterais e caimento amplo do P ao GG.', 10690, 4, '/assets/real/look-wideleg-preta.jpg', true, true),
-    ('camiseta-polo-algodao', 'Camiseta Masculina Pólo Algodão', 'Cléo Masculino', 'Masculino', 'Camiseta pólo masculina manga longa em algodão macio. Grade do P ao GG nas cores marrom, preta e azul-marinho.', 9750, 4, '/assets/real/look-polo-algodao.jpg', true, true),
-    ('calca-sarja-bolso-faca', 'Calça Sarja Bolso Faca', 'Cléo Masculino', 'Masculino', 'Calça masculina em sarja com bolso faca e numeração ampla do 38 ao 54 em cinco cores clássicas.', 16800, 4, '/assets/real/look-polo-sarja.jpg', true, true),
-    ('jaqueta-masculina-diametro', 'Jaqueta Masculina Diâmetro', 'Diâmetro', 'Masculino', 'Jaqueta masculina puffer Diâmetro com gola alta, zíper frontal e acabamento térmico para dias frios.', 27990, 4, '/assets/real/look-jaqueta-diametro.jpg', true, true),
-    ('camisa-polo-village', 'Camisa Polo Piquê Village', 'Village', 'Plus Size', 'Camisa polo em malha piquê com gola estruturada e opções tradicionais e plus size.', 9750, 4, '/assets/prod-polo-village.jpg', false, true),
-    ('bota-infantil-camin', 'Bota Infantil Feminina Camin', 'Camin', 'Infantil & Bebê', 'Bota infantil feminina marca Camin com zíper lateral, palmilha macia e solado antiderrapante do 21 ao 27.', 11490, 4, '/assets/prod-bota-camin.svg', true, true)
+    ('blusinha-colete-importado', 'Blusinha Colete Tecido Importado', 'Cléo Seleção', 'Feminino', 'Colete feminino em tecido importado com decote V e quatro botões frontais. Caimento estruturado disponível em 6 cores.', 6750, 4, '/assets/real/look-colete-marrom.jpg', true, true, 250),
+    ('conjunto-feminino-plush', 'Conjunto Feminino Plush', 'Cléo Conforto', 'Feminino', 'Conjunto feminino em plush macio composto por casaco com capuz, zíper frontal e calça confortável.', 22790, 4, '/assets/real/look-plush-preto.jpg', true, true, 800),
+    ('calca-moletom-wide-leg', 'Calça Moletom Wide Leg Flanelada', 'Cléo Casual', 'Feminino', 'Calça de moletom wide leg flanelada com cós anatômico, bolsos laterais e caimento amplo do P ao GG.', 10690, 4, '/assets/real/look-wideleg-preta.jpg', true, true, 600),
+    ('camiseta-polo-algodao', 'Camiseta Masculina Pólo Algodão', 'Cléo Masculino', 'Masculino', 'Camiseta pólo masculina manga longa em algodão macio. Grade do P ao GG nas cores marrom, preta e azul-marinho.', 9750, 4, '/assets/real/look-polo-algodao.jpg', true, true, 300),
+    ('calca-sarja-bolso-faca', 'Calça Sarja Bolso Faca', 'Cléo Masculino', 'Masculino', 'Calça masculina em sarja com bolso faca e numeração ampla do 38 ao 54 em cinco cores clássicas.', 16800, 4, '/assets/real/look-polo-sarja.jpg', true, true, 650),
+    ('jaqueta-masculina-diametro', 'Jaqueta Masculina Diâmetro', 'Diâmetro', 'Masculino', 'Jaqueta masculina puffer Diâmetro com gola alta, zíper frontal e acabamento térmico para dias frios.', 27990, 4, '/assets/real/look-jaqueta-diametro.jpg', true, true, 900),
+    ('camisa-polo-village', 'Camisa Polo Piquê Village', 'Village', 'Plus Size', 'Camisa polo em malha piquê com gola estruturada e opções tradicionais e plus size.', 9750, 4, '/assets/prod-polo-village.jpg', false, true, 300),
+    ('bota-infantil-camin', 'Bota Infantil Feminina Camin', 'Camin', 'Infantil & Bebê', 'Bota infantil feminina marca Camin com zíper lateral, palmilha macia e solado antiderrapante do 21 ao 27.', 11490, 4, '/assets/prod-bota-camin.svg', true, true, 500)
   on conflict (slug) do nothing
   returning id, slug
 )

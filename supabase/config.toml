@@ -1,0 +1,12 @@
+# Config do Supabase CLI. Endpoints públicos: chamados pelo site (anon key) ou pelo Mercado Pago.
+[functions.mp-webhook]
+verify_jwt = false
+
+[functions.order-status]
+verify_jwt = false
+
+[functions.shipping-quote]
+verify_jwt = false
+
+[functions.checkout]
+verify_jwt = false

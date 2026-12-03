@@ -6,7 +6,9 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "test:sql": "node supabase/tests/run-sql-tests.mjs",
+    "test:functions": "npx -y deno@latest test --config supabase/functions/deno.json --allow-env --allow-net supabase/functions"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
@@ -14,5 +16,8 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "mercadopago": "^2.3.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
   }
 }
