@@ -2,3 +2,4 @@ node_modules/
 .env
 server/data/local-db.json
 public/assets/uploads/
+supabase/.temp/
