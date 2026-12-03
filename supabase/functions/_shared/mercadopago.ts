@@ -184,3 +184,14 @@ export async function verifySignature(
   const expected = await computeSignature(secret, dataId, requestId, parsed.ts);
   return safeEqual(expected, parsed.v1.toLowerCase());
 }
+
+/** Estorno ou contestação de um pagamento já aprovado. */
+export const REFUND_LABELS: Record<string, string> = { refunded: "estornado", charged_back: "contestado" };
+/** Pedidos em que o dinheiro já tinha sido aceito e o estoque baixado. */
+export const REFUNDABLE_ORDER_STATUSES = ["pago", "separacao", "pronto_retirada", "enviado", "entregue"];
+
+/** Linha para orders.notes. O marcador "[MP id status]" evita anotar duas vezes o mesmo evento. */
+export function refundNote(paymentId: string, status: string, now: Date = new Date()): string {
+  const label = REFUND_LABELS[status] ?? status;
+  return `[MP ${paymentId} ${status}] Pagamento ${label} em ${now.toISOString().slice(0, 10)}. Conferir no Mercado Pago; o estoque não foi alterado.`;
+}

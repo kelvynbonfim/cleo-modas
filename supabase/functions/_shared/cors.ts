@@ -1,4 +1,5 @@
-// CORS: ALLOWED_ORIGINS é uma lista separada por vírgula. Vazio = qualquer origem (só para desenvolvimento).
+// CORS: ALLOWED_ORIGINS é uma lista separada por vírgula. Vazio NUNCA libera tudo: só http://localhost:* (desenvolvimento local).
+const LOCALHOST_RE = /^http:\/\/localhost(:\d+)?$/;
 export function allowedOrigins(raw: string | undefined | null): string[] {
   return (raw ?? "").split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
 }
@@ -12,8 +13,8 @@ export function corsHeaders(req: Request, rawOrigins: string | undefined | null)
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
   };
-  if (origins.length === 0) h["Access-Control-Allow-Origin"] = "*";
-  else if (origins.includes(origin)) h["Access-Control-Allow-Origin"] = origin;
+  const allowed = origins.length === 0 ? LOCALHOST_RE.test(origin) : origins.includes(origin);
+  if (allowed) h["Access-Control-Allow-Origin"] = origin;
   return h;
 }
 

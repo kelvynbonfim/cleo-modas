@@ -175,6 +175,16 @@ alter table public.orders add column if not exists shipping_service_id integer;
 alter table public.orders add column if not exists tracking_code text default '';
 alter table public.orders add column if not exists shipping_cep text;
 alter table public.orders add column if not exists shipping_address_json jsonb;
+alter table public.orders add column if not exists mp_checkout_url text default '';
+
+-- Limite simples por IP no checkout. So a service role escreve (RLS ligada, sem policies).
+create table if not exists public.checkout_attempts (
+  id bigint generated always as identity primary key,
+  ip text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_checkout_attempts_ip_created on public.checkout_attempts(ip, created_at);
+alter table public.checkout_attempts enable row level security;
 
 create unique index if not exists idx_orders_public_token on public.orders(public_token);
 create index if not exists idx_orders_status_reserved on public.orders(status, reserved_until);
@@ -324,6 +334,9 @@ declare
   v_shipping integer;
   v_delivery text := p_order->>'delivery_type';
   v_payment text := p_order->>'payment_choice';
+  v_email text := lower(trim(coalesce(p_order->>'customer_email', '')));
+  v_cpf text := regexp_replace(coalesce(p_order->>'customer_cpf', ''), '[^0-9]', '', 'g');
+  v_open integer;
 begin
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'Carrinho vazio';
@@ -336,6 +349,18 @@ begin
   end if;
   if v_payment is null or v_payment not in ('pix', 'cartao') then
     raise exception 'Forma de pagamento invalida';
+  end if;
+
+  -- Anti-abuso: no maximo 2 pedidos aguardando pagamento (reserva valida) por CPF ou e-mail
+  if v_email <> '' or v_cpf <> '' then
+    select count(*) into v_open
+      from public.orders
+     where status = 'aguardando_pagamento' and reserved_until > now()
+       and ((v_email <> '' and lower(customer_email) = v_email)
+         or (v_cpf <> '' and regexp_replace(customer_cpf, '[^0-9]', '', 'g') = v_cpf));
+    if v_open >= 2 then
+      raise exception 'Você já tem um pedido aguardando pagamento. Conclua ou aguarde 30 minutos.';
+    end if;
   end if;
 
   v_shipping := case when v_delivery = 'retirada' then 0
@@ -450,11 +475,12 @@ begin
     update public.orders set status = 'expirado' where id = o.id;
     n := n + 1;
   end loop;
+  delete from public.checkout_attempts where created_at < now() - interval '1 day';
   return n;
 end;
 $$;
 
--- Confirma pagamento. Idempotente. Pedido expirado tenta baixar o estoque de novo.
+-- Confirma pagamento. Idempotente. Pedido expirado tenta baixar o estoque de novo; cancelado vira pago_sem_estoque.
 create or replace function public.mark_order_paid(p_order_id uuid, p_payment_id text)
 returns public.orders
 language plpgsql
@@ -495,6 +521,13 @@ begin
        where id = ord.id
        returning * into ord;
     end;
+
+  elsif ord.status = 'cancelado' then
+    -- Pagamento tardio em pedido cancelado: nao baixa estoque; o admin decide (estornar ou reativar)
+    update public.orders
+       set status = 'pago_sem_estoque', mp_payment_id = coalesce(p_payment_id, mp_payment_id)
+     where id = ord.id
+     returning * into ord;
 
   elsif coalesce(ord.mp_payment_id, '') = '' and p_payment_id is not null then
     update public.orders set mp_payment_id = p_payment_id where id = ord.id returning * into ord;

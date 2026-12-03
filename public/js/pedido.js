@@ -10,6 +10,20 @@ const money = (cents) => (Number(cents || 0) / 100).toLocaleString('pt-BR', { st
 const esc = (v) =>
   String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+// Sacola só esvazia quando o pagamento foi confirmado (pago ou depois).
+const PAID_OR_LATER = ['pago', 'separacao', 'pronto_retirada', 'enviado', 'entregue', 'pago_sem_estoque'];
+const CLOSED = ['expirado', 'cancelado'];
+
+function syncLocalState(order) {
+  try {
+    if (PAID_OR_LATER.includes(order.status)) localStorage.removeItem('cleo_modas_bag');
+    if (PAID_OR_LATER.includes(order.status) || CLOSED.includes(order.status)) {
+      const pending = JSON.parse(localStorage.getItem('cleo_modas_pending_order') || 'null');
+      if (pending && pending.token === token) localStorage.removeItem('cleo_modas_pending_order');
+    }
+  } catch {}
+}
+
 const STATUS = {
   aguardando_pagamento: { tone: '', title: 'Aguardando pagamento', text: 'Assim que o pagamento for confirmado, avisamos aqui e no seu e-mail. Suas peças ficam reservadas por 30 minutos.' },
   pago: { tone: 'is-ok', title: 'Pagamento confirmado', text: 'Recebemos o seu pagamento. Já vamos separar as suas peças.' },
@@ -43,6 +57,8 @@ function renderOrder(order, notice = '') {
        <p class="status-text"><a href="https://rastreamento.correios.com.br/app/index.php?objeto=${encodeURIComponent(order.tracking_code)}" target="_blank" rel="noopener noreferrer">Rastrear nos Correios</a></p>`
     : '';
   const showSim = simulate && order.status === 'aguardando_pagamento';
+  const payUrl = /^https:\/\//.test(order.checkout_url || '') ? order.checkout_url : '';
+  const showPay = !showSim && order.status === 'aguardando_pagamento' && payUrl;
 
   render(`
     <p class="order-number">Pedido <strong>${esc(order.order_number)}</strong></p>
@@ -53,6 +69,7 @@ function renderOrder(order, notice = '') {
       ${order.status === 'entregue' && order.tracking_code ? tracking : ''}
     </div>
     ${notice ? `<p class="status-text" role="status">${esc(notice)}</p>` : ''}
+    ${showPay ? `<div class="order-actions"><a class="btn-primary btn-block" id="payNow" href="${esc(payUrl)}">Pagar agora</a></div>` : ''}
     ${
       showSim
         ? `<div class="sim-box">
@@ -111,7 +128,9 @@ async function load(notice = '') {
     const res = await apiRequest(`/api/order-status?token=${encodeURIComponent(token)}`);
     const data = await res.json();
     if (!res.ok) return renderError(data.error || 'Não encontramos esse pedido.');
-    renderOrder(data.order || data, notice);
+    const order = data.order || data;
+    syncLocalState(order);
+    renderOrder(order, notice);
   } catch {
     renderError('Não foi possível carregar o pedido agora. Tente de novo em instantes.');
   }

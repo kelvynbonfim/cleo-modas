@@ -64,9 +64,11 @@ const q = async (sql, params) => (await db.query(sql, params)).rows;
 const stockOf = async (sku) => (await q('select stock_qty from product_variants where sku=$1', [sku]))[0].stock_qty;
 const variantId = async (sku) => (await q('select id from product_variants where sku=$1', [sku]))[0].id;
 
+let seq = 0;
 const orderInput = (over = {}) => ({
-  customer_name: 'Maria Teste', customer_email: 'maria@example.com', customer_phone: '11999999999',
-  customer_cpf: '12345678909', delivery_type: 'entrega', shipping_address: 'Rua A, 10',
+  // e-mail e CPF unicos por padrao: o limite de pedidos abertos por cliente nao atrapalha os outros testes
+  customer_name: 'Maria Teste', customer_email: `maria${++seq}@example.com`, customer_phone: '11999999999',
+  customer_cpf: String(10000000000 + seq), delivery_type: 'entrega', shipping_address: 'Rua A, 10',
   shipping_address_json: { cep: '09000000', rua: 'Rua A', numero: '10', cidade: 'Sao Bernardo', uf: 'SP' },
   shipping_cep: '09000000', shipping_service: 'PAC', shipping_service_id: 1, shipping_cents: 2500,
   payment_choice: 'pix', ...over,
@@ -291,6 +293,58 @@ await test('update direto de status para cancelado e bloqueado, inclusive para a
   const o = await createOrder(orderInput(), [{ variant_id: vid, qty: 1 }]);
   await rejects(() => as('authenticated', ADMIN, () => q("update orders set status='cancelado' where id=$1", [o.id])), /cancel_order/);
   await as('authenticated', ADMIN, () => q("update orders set status='separacao' where id=$1", [o.id])); // outros status seguem livres
+});
+
+await test('pagamento tardio em pedido cancelado vira pago_sem_estoque, sem mexer no estoque', async () => {
+  const vid = await variantId('CM-PAL-PRT-M');
+  const o = await createOrder(orderInput(), [{ variant_id: vid, qty: 1 }]);
+  await as('authenticated', ADMIN, () => q('select * from cancel_order($1)', [o.id]));
+  const before = await stockOf('CM-PAL-PRT-M');
+  const pay = () => as('service_role', null, async () => (await q('select * from mark_order_paid($1,$2)', [o.id, 'MP-LATE']))[0]);
+  const r = await pay();
+  assert.equal(r.status, 'pago_sem_estoque');
+  assert.equal(r.mp_payment_id, 'MP-LATE');
+  assert.equal(await stockOf('CM-PAL-PRT-M'), before);
+  assert.equal((await pay()).status, 'pago_sem_estoque'); // idempotente
+  assert.equal(await stockOf('CM-PAL-PRT-M'), before);
+});
+
+await test('limite: 2 pedidos abertos por e-mail ou CPF; expirado ou outro cliente nao conta', async () => {
+  const vid = await variantId('CM-MOL-PRT-M');
+  const msg = /Você já tem um pedido aguardando pagamento. Conclua ou aguarde 30 minutos./;
+  const who = { customer_email: 'Limite@Example.com', customer_cpf: '98765432100' };
+  const a = await createOrder(orderInput(who), [{ variant_id: vid, qty: 1 }]);
+  await createOrder(orderInput(who), [{ variant_id: vid, qty: 1 }]);
+  const stock = await stockOf('CM-MOL-PRT-M');
+  await rejects(() => createOrder(orderInput(who), [{ variant_id: vid, qty: 1 }]), msg);
+  assert.equal(await stockOf('CM-MOL-PRT-M'), stock); // nada reservado
+  // mesmo e-mail (caixa diferente) com outro CPF, e mesmo CPF (com mascara) com outro e-mail
+  await rejects(() => createOrder(orderInput({ customer_email: 'limite@example.com' }), [{ variant_id: vid, qty: 1 }]), msg);
+  await rejects(() => createOrder(orderInput({ customer_cpf: '987.654.321-00' }), [{ variant_id: vid, qty: 1 }]), msg);
+  // outro cliente passa
+  await createOrder(orderInput(), [{ variant_id: vid, qty: 1 }]);
+  // reserva vencida nao conta
+  await db.exec(`update orders set reserved_until = now() - interval '1 minute' where id='${a.id}'`);
+  await createOrder(orderInput(who), [{ variant_id: vid, qty: 1 }]);
+});
+
+await test('checkout_attempts: RLS ligada sem policies; limpeza em release_expired_orders', async () => {
+  await db.exec("insert into checkout_attempts (ip, created_at) values ('1.1.1.1', now() - interval '2 days'), ('1.1.1.1', now())");
+  assert.equal((await as('anon', null, () => q('select * from checkout_attempts'))).length, 0);
+  assert.equal((await as('authenticated', ADMIN, () => q('select * from checkout_attempts'))).length, 0);
+  await rejects(() => as('anon', null, () => q("insert into checkout_attempts (ip) values ('9.9.9.9')")), /row-level security/);
+  assert.equal((await as('service_role', null, () => q('select * from checkout_attempts'))).length, 2);
+  await as('service_role', null, () => q('select release_expired_orders()'));
+  const left = await q('select * from checkout_attempts');
+  assert.equal(left.length, 1);
+  assert.equal(await db.query("select relrowsecurity r from pg_class where relname='checkout_attempts'").then((r) => r.rows[0].r), true);
+  assert.equal((await q("select count(*)::int n from pg_policies where tablename='checkout_attempts'"))[0].n, 0);
+});
+
+await test('orders.mp_checkout_url existe com default vazio', async () => {
+  const vid = await variantId('CM-PAL-PRT-M');
+  const o = await createOrder(orderInput(), [{ variant_id: vid, qty: 1 }]);
+  assert.equal((await q('select mp_checkout_url u from orders where id=$1', [o.id]))[0].u, '');
 });
 
 await test('RLS: anon ve so produtos ativos e nada de pedidos; admin ve tudo', async () => {

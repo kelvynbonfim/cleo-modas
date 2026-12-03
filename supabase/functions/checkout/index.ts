@@ -1,5 +1,6 @@
 import { handleOptions, jsonResponse } from "../_shared/cors.ts";
-import { env, envFlag, siteUrl } from "../_shared/env.ts";
+import { env, envFlag, NotConfiguredError, siteUrl } from "../_shared/env.ts";
+import { clientIp, publicCheckoutError } from "../_shared/checkout_errors.ts";
 import { serviceClient } from "../_shared/supabase.ts";
 import { quoteForCart } from "../_shared/shipping.ts";
 import { buildPreferenceBody, createPreference, type OrderItemRow, type OrderRow } from "../_shared/mercadopago.ts";
@@ -16,6 +17,25 @@ Deno.serve(async (req) => {
   const db = (() => { try { return serviceClient(); } catch { return null; } })();
   if (!db) return reply({ error: "Loja não configurada no servidor." }, 500);
 
+  const mpConfigured = !!env("MP_ACCESS_TOKEN");
+  // Sem Mercado Pago, só o modo de simulação explícito deixa o pedido seguir.
+  if (!mpConfigured && !envFlag("SIMULATION_ENABLED")) return reply({ error: "Pagamento ainda não configurado." }, 503);
+
+  // Limite por IP: 10 tentativas a cada 15 minutos (linhas antigas somem em release_expired_orders).
+  const ip = clientIp(req);
+  try {
+    const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const { count, error: cErr } = await db
+      .from("checkout_attempts").select("id", { count: "exact", head: true }).eq("ip", ip).gte("created_at", since);
+    if (cErr) throw cErr;
+    if ((count ?? 0) >= 10) return reply({ error: "Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo." }, 429);
+    const { error: iErr } = await db.from("checkout_attempts").insert({ ip });
+    if (iErr) throw iErr;
+  } catch (e) {
+    // Falha do limitador não derruba a venda.
+    console.error("[checkout] limite por IP", e);
+  }
+
   try {
     const parsed = validateCheckout(await req.json().catch(() => ({})));
     if (!parsed.ok) return reply({ error: parsed.error }, 400);
@@ -29,6 +49,7 @@ Deno.serve(async (req) => {
       try {
         quote = await quoteForCart(db, input.address!.cep, input.items);
       } catch (e) {
+        if (e instanceof NotConfiguredError) return reply({ error: "Frete ainda não configurado." }, 503);
         console.error("[checkout] frete", e);
         return reply({ error: "Não foi possível calcular o frete agora. Tente de novo." }, 502);
       }
@@ -60,8 +81,9 @@ Deno.serve(async (req) => {
 
     const { data, error } = await db.rpc("create_order_reserving", { p_order: pOrder, p_items: pItems });
     if (error) {
-      // Erros do banco (estoque, variante inválida) são mensagens já em português.
-      return reply({ error: error.message || "Não foi possível criar o pedido." }, 409);
+      const pub = publicCheckoutError(error.message);
+      if (!pub.known) console.error("[checkout] create_order_reserving", error);
+      return reply({ error: pub.message }, pub.known ? 409 : 500);
     }
     const order = (Array.isArray(data) ? data[0] : data) as OrderRow;
     orderId = order.id;
@@ -79,7 +101,7 @@ Deno.serve(async (req) => {
 
     let preferenceId: string;
     let checkoutUrl: string;
-    if (!mpToken) {
+    if (!mpConfigured) {
       preferenceId = `SIM-PREF-${order.order_number}`;
       checkoutUrl = `${base}/pedido.html?token=${tokenEnc}&simular=1`;
     } else {
@@ -88,7 +110,9 @@ Deno.serve(async (req) => {
       preferenceId = pref.id;
       checkoutUrl = pref.checkoutUrl;
     }
-    await db.from("orders").update({ mp_preference_id: preferenceId }).eq("id", order.id);
+    const { error: upErr } = await db
+      .from("orders").update({ mp_preference_id: preferenceId, mp_checkout_url: checkoutUrl }).eq("id", order.id);
+    if (upErr) throw upErr;
 
     return reply({ order_number: order.order_number, public_token: order.public_token, checkout_url: checkoutUrl });
   } catch (e) {

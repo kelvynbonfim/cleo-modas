@@ -1,8 +1,11 @@
 import { handleOptions, jsonResponse } from "../_shared/cors.ts";
 import { env, envFlag } from "../_shared/env.ts";
 import { serviceClient, type SupabaseClient } from "../_shared/supabase.ts";
-import { fetchPayment, type OrderItemRow, type OrderRow, verifySignature } from "../_shared/mercadopago.ts";
-import { notifyOrderPaid } from "../_shared/notify.ts";
+import {
+  fetchPayment, type OrderItemRow, type OrderRow, REFUND_LABELS, REFUNDABLE_ORDER_STATUSES, refundNote,
+  verifySignature,
+} from "../_shared/mercadopago.ts";
+import { notifyAlert, notifyOrderPaid } from "../_shared/notify.ts";
 import { isUuid } from "../_shared/validation.ts";
 
 async function loadItems(db: SupabaseClient, orderId: string): Promise<OrderItemRow[]> {
@@ -15,10 +18,18 @@ async function loadItems(db: SupabaseClient, orderId: string): Promise<OrderItem
 
 /** Marca como pago (idempotente) e avisa só na primeira vez. */
 async function settle(db: SupabaseClient, order: OrderRow, paymentId: string): Promise<string> {
-  if (order.status !== "aguardando_pagamento" && order.status !== "expirado") return order.status ?? "";
+  if (!["aguardando_pagamento", "expirado", "cancelado"].includes(order.status ?? "")) return order.status ?? "";
   const { data, error } = await db.rpc("mark_order_paid", { p_order_id: order.id, p_payment_id: paymentId });
   if (error) throw error;
   const paid = (Array.isArray(data) ? data[0] : data) as OrderRow;
+  if (order.status === "cancelado") {
+    // Pagamento tardio: estoque não é mexido, o dono decide (estornar ou reativar).
+    await notifyAlert(db, `Pagamento recebido em pedido cancelado ${order.order_number}`, [
+      "Pagamento recebido em pedido cancelado — estornar ou reativar.",
+      `Cliente: ${order.customer_name}`,
+    ]);
+    return paid?.status ?? "pago_sem_estoque";
+  }
   await notifyOrderPaid(db, paid ?? order, await loadItems(db, order.id), {
     semEstoque: paid?.status === "pago_sem_estoque",
   });
@@ -78,6 +89,19 @@ Deno.serve(async (req) => {
         return reply({ received: true });
       }
       await settle(db, order as OrderRow, payment.id);
+    } else if (REFUND_LABELS[payment.status] && REFUNDABLE_ORDER_STATUSES.includes(order.status)) {
+      // Estorno/contestação: só anota e avisa. O estoque não muda sozinho.
+      const note = refundNote(payment.id, payment.status);
+      const marker = note.slice(0, note.indexOf("]") + 1);
+      if (!String(order.notes ?? "").includes(marker)) {
+        const notes = [String(order.notes ?? "").trim(), note].filter(Boolean).join("\n");
+        const { error } = await db.from("orders").update({ notes }).eq("id", order.id);
+        if (error) throw error;
+        await notifyAlert(db, `Pagamento ${REFUND_LABELS[payment.status]} no pedido ${order.order_number}`, [
+          `Cliente: ${order.customer_name}`,
+          "O estoque não foi alterado. Confira no Mercado Pago e decida no painel.",
+        ]);
+      }
     } else {
       // Recusado/cancelado/pendente: só registra. A expiração da reserva devolve o estoque.
       console.log("[mp-webhook]", order.order_number, "pagamento", payment.status);

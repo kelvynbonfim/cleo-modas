@@ -1,5 +1,5 @@
 import { handleOptions, jsonResponse } from "../_shared/cors.ts";
-import { env } from "../_shared/env.ts";
+import { env, NotConfiguredError } from "../_shared/env.ts";
 import { serviceClient } from "../_shared/supabase.ts";
 import { quoteForCart } from "../_shared/shipping.ts";
 import { normalizeCep, validateItems } from "../_shared/validation.ts";
@@ -22,6 +22,7 @@ Deno.serve(async (req) => {
     }
     return reply(result.simulated ? { options: result.options, simulated: true } : { options: result.options });
   } catch (e) {
+    if (e instanceof NotConfiguredError) return reply({ error: "Frete ainda não configurado." }, 503);
     console.error("[shipping-quote]", e);
     return reply({ error: "Não foi possível calcular o frete agora. Tente de novo em instantes." }, 502);
   }

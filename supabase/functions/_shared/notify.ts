@@ -32,6 +32,14 @@ ${semEstoque ? "<p><strong>Atenção:</strong> pagamento aprovado depois da rese
   return { title, text, html, url: adminUrl };
 }
 
+/** Aviso genérico ao dono (estorno, contestação, pagamento em pedido cancelado). */
+export function buildAlertMessage(title: string, lines: string[], adminUrl: string): Message {
+  const text = [title, ...lines, adminUrl].filter(Boolean).join("\n");
+  const html = `<h2>${esc(title)}</h2>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}
+<p><a href="${esc(adminUrl)}">Abrir o painel</a></p>`;
+  return { title, text, html, url: adminUrl };
+}
+
 export async function sendEmail(msg: Message, fetchImpl: FetchFn = fetch): Promise<boolean> {
   const key = env("RESEND_API_KEY"), to = env("STORE_EMAIL");
   if (!key || !to) return false;
@@ -95,8 +103,27 @@ export async function notifyOrderPaid(
 ): Promise<void> {
   const base = env("SITE_URL").replace(/\/$/, "");
   const msg = buildPaidMessage(order, items, `${base}/admin.html`, opts.semEstoque);
+  await deliver(db, msg, opts);
+}
+
+async function deliver(
+  db: SupabaseClient,
+  msg: Message,
+  opts: { fetchImpl?: FetchFn; pushSender?: PushSender | null },
+): Promise<void> {
   await Promise.allSettled([
     sendPush(db, msg, opts.pushSender).catch((e) => console.error("[notify] push", String(e))),
     sendEmail(msg, opts.fetchImpl).catch((e) => console.error("[notify] email", String(e))),
   ]);
+}
+
+/** Nunca lança. Avisa o dono por push e e-mail. */
+export async function notifyAlert(
+  db: SupabaseClient,
+  title: string,
+  lines: string[],
+  opts: { fetchImpl?: FetchFn; pushSender?: PushSender | null } = {},
+): Promise<void> {
+  const base = env("SITE_URL").replace(/\/$/, "");
+  await deliver(db, buildAlertMessage(title, lines, `${base}/admin.html`), opts);
 }

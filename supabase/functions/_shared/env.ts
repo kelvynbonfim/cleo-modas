@@ -12,6 +12,13 @@ export function envInt(name: string, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+/** Recurso (pagamento, frete) ainda não configurado no servidor e sem modo de simulação autorizado. */
+export class NotConfiguredError extends Error {
+  constructor(public what: "pagamento" | "frete") {
+    super(`${what} não configurado`);
+  }
+}
+
 export function siteUrl(): string {
   return env("SITE_URL").replace(/\/$/, "");
 }

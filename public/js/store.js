@@ -1620,8 +1620,11 @@ async function handleCheckoutSubmit(event) {
     });
     const data = await res.json();
     if (!res.ok || !data.checkout_url) throw new Error(data.error || 'Não foi possível fechar o pedido. Tente de novo.');
-    state.bag = [];
-    saveBag();
+    // A sacola só é limpa em pedido.html quando o pagamento é confirmado.
+    // Guardamos o pedido pendente para a cliente poder voltar ao pagamento.
+    try {
+      localStorage.setItem('cleo_modas_pending_order', JSON.stringify({ token: data.public_token, order_number: data.order_number }));
+    } catch {}
     window.location.href = data.checkout_url;
   } catch (err) {
     errorBox.textContent = err.message;

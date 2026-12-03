@@ -1,12 +1,14 @@
-import { assert, assertEquals, assertFalse } from "jsr:@std/assert@1";
+import { assert, assertEquals, assertFalse, assertRejects } from "jsr:@std/assert@1";
 import { isValidCpf, normalizeCep, validateCheckout } from "./validation.ts";
 import {
   buildPreferenceBody, computeSignature, createPreference, fetchPayment, type OrderItemRow, type OrderRow,
-  sumPreferenceCents, verifySignature,
+  REFUNDABLE_ORDER_STATUSES, refundNote, sumPreferenceCents, verifySignature,
 } from "./mercadopago.ts";
+import { NotConfiguredError } from "./env.ts";
+import { clientIp, GENERIC_CHECKOUT_ERROR, publicCheckoutError } from "./checkout_errors.ts";
 import { buildCalculateBody, parseOptions, quoteMelhorEnvio, simulatedOptions } from "./melhorenvio.ts";
 import { corsHeaders } from "./cors.ts";
-import { sendPush } from "./notify.ts";
+import { buildAlertMessage, sendPush } from "./notify.ts";
 
 const order = (over: Partial<OrderRow> = {}): OrderRow => ({
   id: "11111111-1111-4111-8111-111111111111", order_number: "CM-1001",
@@ -146,16 +148,64 @@ Deno.test("Melhor Envio: requisição e fallback simulado", async () => {
   assertEquals(seen.body.services, "1,2,17");
   assertEquals(seen.body.package.weight, 0.9);
   assertEquals(buildCalculateBody(cfg, "01001000", 900).to.postal_code, "01001000");
-  const sim = await quoteMelhorEnvio({ ...cfg, token: "" }, "01001000", 900, f);
+  const sim = await quoteMelhorEnvio({ ...cfg, token: "", simulation: true }, "01001000", 900, f);
   assertEquals(sim, { options: simulatedOptions(), simulated: true });
   assertEquals(sim.options.map((o) => [o.price_cents, o.days]), [[2500, 8], [4000, 3]]);
+});
+
+Deno.test("Melhor Envio: sem token e sem SIMULATION_ENABLED recusa (frete não configurado)", async () => {
+  const cfg = { token: "", sandbox: true, originCep: "09710000", boxW: 20, boxH: 10, boxL: 30 };
+  const f = (() => { throw new Error("não devia chamar a API"); }) as unknown as typeof fetch;
+  const e = await assertRejects(() => quoteMelhorEnvio(cfg, "01001000", 900, f), NotConfiguredError);
+  assertEquals((e as NotConfiguredError).what, "frete");
+  await assertRejects(() => quoteMelhorEnvio({ ...cfg, simulation: false }, "01001000", 900, f), NotConfiguredError);
 });
 
 Deno.test("CORS: origem permitida, negada e vazio", () => {
   const req = (o: string) => new Request("https://x", { headers: { origin: o } });
   assertEquals(corsHeaders(req("https://a.com"), "https://a.com, https://b.com/")["Access-Control-Allow-Origin"], "https://a.com");
   assertEquals(corsHeaders(req("https://evil.com"), "https://a.com")["Access-Control-Allow-Origin"], undefined);
-  assertEquals(corsHeaders(req("https://a.com"), "")["Access-Control-Allow-Origin"], "*");
+  // vazio nunca vira "*": só localhost para desenvolvimento
+  assertEquals(corsHeaders(req("https://a.com"), "")["Access-Control-Allow-Origin"], undefined);
+  assertEquals(corsHeaders(req("http://localhost:5173"), "")["Access-Control-Allow-Origin"], "http://localhost:5173");
+  assertEquals(corsHeaders(req("http://localhost"), undefined)["Access-Control-Allow-Origin"], "http://localhost");
+  assertEquals(corsHeaders(req("http://localhost.evil.com"), "")["Access-Control-Allow-Origin"], undefined);
+  assertEquals(corsHeaders(req("https://localhost:3000"), "")["Access-Control-Allow-Origin"], undefined);
+  // com lista configurada, localhost não é liberado
+  assertEquals(corsHeaders(req("http://localhost:5173"), "https://a.com")["Access-Control-Allow-Origin"], undefined);
+});
+
+Deno.test("checkout: só mensagens de negócio chegam ao cliente", () => {
+  const est = "Estoque insuficiente: Blusa (tam. M, Azul). Disponivel: 1, pedido: 2.";
+  assertEquals(publicCheckoutError(est), { message: est, known: true });
+  const ind = publicCheckoutError("Peca indisponivel (3f2a0000-0000-4000-8000-000000000000).");
+  assert(ind.known && !ind.message.includes("3f2a"));
+  const lim = "Você já tem um pedido aguardando pagamento. Conclua ou aguarde 30 minutos.";
+  assertEquals(publicCheckoutError(lim), { message: lim, known: true });
+  for (const raw of ['duplicate key value violates unique constraint "orders_pkey"', "permission denied for table orders", "", null]) {
+    assertEquals(publicCheckoutError(raw), { message: GENERIC_CHECKOUT_ERROR, known: false });
+  }
+});
+
+Deno.test("IP do cliente: primeiro valor de x-forwarded-for", () => {
+  const r = (h: Record<string, string>) => new Request("https://x", { headers: h });
+  assertEquals(clientIp(r({ "x-forwarded-for": "203.0.113.5, 10.0.0.1" })), "203.0.113.5");
+  assertEquals(clientIp(r({ "x-forwarded-for": " 198.51.100.7 " })), "198.51.100.7");
+  assertEquals(clientIp(r({})), "desconhecido");
+});
+
+Deno.test("estorno/contestação: nota com marcador e status que contam", () => {
+  const n = refundNote("123", "charged_back", new Date("2026-03-04T10:00:00Z"));
+  assert(n.startsWith("[MP 123 charged_back]") && n.includes("contestado") && n.includes("2026-03-04"));
+  assert(refundNote("9", "refunded").includes("estornado"));
+  assert(REFUNDABLE_ORDER_STATUSES.includes("pago") && REFUNDABLE_ORDER_STATUSES.includes("separacao") && REFUNDABLE_ORDER_STATUSES.includes("enviado"));
+  assertFalse(REFUNDABLE_ORDER_STATUSES.includes("cancelado"));
+});
+
+Deno.test("aviso genérico ao dono escapa HTML", () => {
+  const m = buildAlertMessage("Pagamento <b>x</b>", ["Cliente: A & B"], "https://s/admin.html");
+  assert(m.html.includes("&lt;b&gt;") && m.html.includes("A &amp; B"));
+  assert(m.text.includes("https://s/admin.html"));
 });
 
 Deno.test("push: remove inscrição 410 e conta entregas", async () => {

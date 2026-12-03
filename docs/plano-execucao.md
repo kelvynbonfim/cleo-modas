@@ -84,7 +84,7 @@ Todas respondem JSON e aceitam CORS das origens em `ALLOWED_ORIGINS`.
   - Valida a assinatura `x-signature` com `MP_WEBHOOK_SECRET` e busca o pagamento na API.
   - Pagamento aprovado chama `mark_order_paid` e depois avisa: Web Push para todas as `push_subscriptions` e e-mail via Resend para `STORE_EMAIL`.
   - Pagamento recusado ou cancelado com o pedido ainda aguardando: só registra, porque a expiração devolve o estoque.
-- **Modo simulado**: sem `MP_ACCESS_TOKEN`, o `checkout` devolve `checkout_url` = `${SITE_URL}/pedido.html?token=...&simular=1`, e a página oferece "aprovar" e "recusar" chamando o `mp-webhook` com `?simulate=1`. Isso só é aceito quando `SIMULATION_ENABLED=true`.
+- **Modo simulado**: sem `MP_ACCESS_TOKEN`, o `checkout` devolve `checkout_url` = `${SITE_URL}/pedido.html?token=...&simular=1`, e a página oferece "aprovar" e "recusar" chamando o `mp-webhook` com `?simulate=1`. Isso só é aceito quando `SIMULATION_ENABLED=true`. Sem `SIMULATION_ENABLED=true`, o `checkout` sem `MP_ACCESS_TOKEN` responde 503 "Pagamento ainda não configurado.", e `shipping-quote`/`checkout` sem `MELHOR_ENVIO_TOKEN` respondem 503 "Frete ainda não configurado." (o frete falso também só existe com a simulação ligada).
 - **Sem token do Melhor Envio**: o `shipping-quote` devolve preços fixos de teste (PAC R$ 25 em 8 dias e SEDEX R$ 40 em 3 dias), com `simulated: true`.
 
 Segredos (env das functions, nunca em `public/`):
@@ -133,3 +133,9 @@ Segredos (env das functions, nunca em `public/`):
 | T6 | Revisão final e teste ponta a ponta num projeto Supabase de teste | — | todas | orchestrator |
 
 T1, T2, T3 e T5 rodam ao mesmo tempo porque não tocam os mesmos arquivos. A T4 começa depois da T3. Os executores não fazem commit: o orchestrator revisa e commita na branch `loja-online`.
+
+## Configuração do projeto hospedado
+
+- Desligar o cadastro aberto no Dashboard: Authentication → Providers → Email → "Allow new users to sign up" desligado (o `config.toml` já traz `enable_signup = false` para o CLI/local).
+- Definir `ALLOWED_ORIGINS` e `SITE_URL` nos secrets das Edge Functions. Os dois são obrigatórios: `ALLOWED_ORIGINS` vazio não libera `*`, só `http://localhost:*` (desenvolvimento local).
+- Em produção, deixar `SIMULATION_ENABLED` vazio ou `false`, e definir `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` e `MELHOR_ENVIO_TOKEN`.

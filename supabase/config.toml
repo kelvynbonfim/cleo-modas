@@ -10,3 +10,7 @@ verify_jwt = false
 
 [functions.checkout]
 verify_jwt = false
+
+# Só a dona e a equipe entram (contas criadas pelo painel). Cadastro aberto desligado.
+[auth]
+enable_signup = false

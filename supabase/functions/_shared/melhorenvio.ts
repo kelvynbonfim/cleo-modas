@@ -1,4 +1,4 @@
-import { env, envInt } from "./env.ts";
+import { env, envFlag, envInt, NotConfiguredError } from "./env.ts";
 
 export interface ShippingOption { service_id: number; name: string; price_cents: number; days: number }
 export interface QuoteResult { options: ShippingOption[]; simulated?: boolean }
@@ -19,6 +19,8 @@ export function simulatedOptions(): ShippingOption[] {
 
 export interface QuoteConfig {
   token: string;
+  /** Só com SIMULATION_ENABLED=true: sem token devolve preços falsos em vez de recusar. */
+  simulation?: boolean;
   sandbox: boolean;
   originCep: string;
   boxW: number;
@@ -29,6 +31,7 @@ export interface QuoteConfig {
 export function quoteConfigFromEnv(): QuoteConfig {
   return {
     token: env("MELHOR_ENVIO_TOKEN"),
+    simulation: envFlag("SIMULATION_ENABLED"),
     sandbox: env("MELHOR_ENVIO_SANDBOX").toLowerCase() === "true",
     originCep: env("ORIGIN_CEP").replace(/\D/g, ""),
     boxW: envInt("BOX_W", 20),
@@ -78,7 +81,10 @@ export async function quoteMelhorEnvio(
   totalWeightG: number,
   fetchImpl: FetchFn = fetch,
 ): Promise<QuoteResult> {
-  if (!cfg.token) return { options: simulatedOptions(), simulated: true };
+  if (!cfg.token) {
+    if (cfg.simulation) return { options: simulatedOptions(), simulated: true };
+    throw new NotConfiguredError("frete");
+  }
   if (cfg.originCep.length !== 8) throw new Error("CEP de origem (ORIGIN_CEP) não configurado.");
   const res = await fetchImpl(`${meBaseUrl(cfg.sandbox)}/api/v2/me/shipment/calculate`, {
     method: "POST",
